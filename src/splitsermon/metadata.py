@@ -1,0 +1,40 @@
+"""Track metadata: the defaults, and the values after the user's changes."""
+
+import re
+from collections.abc import Mapping
+from datetime import datetime
+from pathlib import Path
+
+from splitsermon.edits import EditSession
+from splitsermon.recorder import STAMP_FORMAT
+
+FIELDS = ("title", "artist", "album", "genre")
+TRACK_FIELDS = ("title", "artist", "genre")  # the album is the same for every track
+_SERVICE_FOLDER = re.compile(r"^service_(\d{8}_\d{6})$")
+
+
+def service_datetime(audio: Path) -> datetime:
+    """When the service was recorded: from its service folder's name, else the file's modified time."""
+    match = _SERVICE_FOLDER.match(Path(audio).parent.name)
+    if match:
+        return datetime.strptime(match.group(1), STAMP_FORMAT)
+    return datetime.fromtimestamp(Path(audio).stat().st_mtime)
+
+
+def default_metadata(index: int, when: datetime, titles: list[str], genre: str) -> dict[str, str]:
+    """The metadata a track gets before the user changes anything. index counts from 0."""
+    name = titles[index] if index < len(titles) else f"track_{index + 1}"
+    return {
+        "title": f"{name}_{when:%Y_%m_%d}",
+        "artist": "",
+        "album": f"service_{when.strftime(STAMP_FORMAT)}",
+        "genre": genre,
+    }
+
+
+def effective_metadata(session: EditSession, index: int, defaults: Mapping[str, str]) -> dict[str, str]:
+    """The metadata to export for a track: the defaults with the user's changes applied."""
+    values = {**defaults, **session.tracks[index].metadata}
+    if session.album is not None:
+        values["album"] = session.album
+    return values

@@ -5,6 +5,7 @@ from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnima
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
 from splitsermon.editor_view import EditorView
+from splitsermon.edits import clean_up_exported
 from splitsermon.paths_panel import PathsPanel
 from splitsermon.project import Project
 from splitsermon.recording_view import RecordingView
@@ -30,7 +31,11 @@ class MainWindow(QMainWindow):
         self.resize(1100, 700)
 
         self.recording_view = RecordingView(project, **recording_options)
-        self.editor_view = EditorView(**({"player_factory": player_factory} if player_factory else {}))
+        self.editor_view = EditorView(
+            **({"player_factory": player_factory} if player_factory else {}),
+            config=project.config,
+            exports_dir=lambda: self.project.resolve("exports_dir"),
+        )
         self.editor_view.controls.setVisible(False)  # the timeline is shared; its controls show only when editing
         self.paths_panel = PathsPanel(project)
         self.paths_panel.project_requested.connect(self.open_project)
@@ -108,7 +113,9 @@ class MainWindow(QMainWindow):
 
     def open_project(self, root: Path) -> None:
         self.show_recording()
+        self._clean_up_temporary_files()
         self._show_project(Project(root))
+        self.editor_view.config = self.project.config
         self.paths_panel.set_project(self.project)
         self.recording_view.set_project(self.project)
         self.check_for_unfinished_recordings()
@@ -142,7 +149,12 @@ class MainWindow(QMainWindow):
             self.recording_view.abort_recording()
         self.recording_view.wait_for_export()
         self.editor_view.unload()
+        self._clean_up_temporary_files()
         super().closeEvent(event)
+
+    def _clean_up_temporary_files(self) -> None:
+        """When a project is closed, the exported services no longer need their full recording or edits."""
+        clean_up_exported(self.project.resolve("recordings_dir"))
 
     def _show_project(self, project: Project) -> None:
         self.project = project

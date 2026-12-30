@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from fakes import FakePlayer
@@ -302,9 +304,7 @@ def test_shortcuts_are_off_until_audio_is_loaded(qtbot):
 
 def test_real_key_presses_reach_the_shortcuts(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
-    editor.activateWindow()
-    qtbot.waitUntil(lambda: editor.window().isActiveWindow(), timeout=2000)
-    qtbot.keyClick(editor, Qt.Key_Space)
+    press(editor, "Space")
     assert editor.is_playing
 
 
@@ -313,3 +313,258 @@ def test_zoom_in_reaches_a_half_second(qtbot, tmp_path):
     for _ in range(30):
         editor.zoom_in_button.click()
     assert editor.timeline.view_span == pytest.approx(0.5)
+
+
+# --- metadata ---------------------------------------------------------------------------
+
+def make_two_tracks(editor):
+    for start, end in ((5, 15), (25, 40)):
+        editor._seek(start)
+        editor._cut()
+        editor._seek(end)
+        editor._cut()
+
+
+def test_the_metadata_form_follows_the_track_under_the_playhead(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    edits = editor.metadata_edits
+    assert not edits["title"].isEnabled()  # no track under the playhead yet
+    assert edits["album"].isEnabled()  # the album belongs to the whole recording
+
+    make_two_tracks(editor)
+    editor._seek(30)
+    assert edits["title"].text().startswith("announcements_")
+    assert edits["artist"].text() == ""
+    assert edits["genre"].text() == "Speech"
+    assert edits["album"].text().startswith("service_")
+    editor._seek(10)
+    assert edits["title"].text().startswith("sermonette_")
+    editor._seek(20)  # between the tracks
+    assert not edits["title"].isEnabled() and edits["album"].isEnabled()
+    assert not any(button.isEnabled() for button in editor.metadata_reverts.values())
+
+
+def test_changes_are_kept_per_track_saved_and_can_be_reverted(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(10)
+    editor.metadata_edits["artist"].setText("someone")
+    editor.metadata_edits["artist"].textEdited.emit("someone")
+    assert editor.metadata_reverts["artist"].isEnabled()
+    assert editor.session.tracks[0].metadata == {"artist": "someone"}
+
+    editor._seek(30)
+    assert editor.metadata_edits["artist"].text() == ""
+    assert not editor.metadata_reverts["artist"].isEnabled()
+    editor._seek(10)
+    assert editor.metadata_edits["artist"].text() == "someone"
+    saved = json.loads((tmp_path / "service.wav.edits.json").read_text())
+    assert saved["tracks"][0]["metadata"] == {"artist": "someone"}
+
+    editor.metadata_reverts["artist"].click()
+    assert editor.metadata_edits["artist"].text() == ""
+    assert editor.session.tracks[0].metadata == {}
+
+
+def test_typing_the_default_back_is_not_a_change(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(10)
+    default = editor.metadata_edits["genre"].text()
+    editor.metadata_edits["genre"].textEdited.emit("Other")
+    assert editor.session.tracks[0].metadata == {"genre": "Other"}
+    editor.metadata_edits["genre"].textEdited.emit(default)
+    assert editor.session.tracks[0].metadata == {}
+
+
+def test_the_album_is_shared_by_every_track(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(10)
+    editor.metadata_edits["album"].textEdited.emit("easter_service")
+    editor._seek(30)
+    assert editor.metadata_edits["album"].text() == "easter_service"
+    assert editor.session.album == "easter_service"
+    editor.metadata_reverts["album"].click()
+    assert editor.metadata_edits["album"].text().startswith("service_")
+    assert editor.session.album is None
+
+
+def test_metadata_is_restored_when_the_file_is_opened_again(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(30)
+    editor.metadata_edits["title"].textEdited.emit("my_title")
+    path = editor.path
+    editor.unload()
+    assert not editor.metadata_edits["title"].isEnabled() and editor.metadata_edits["title"].text() == ""
+    editor.load(path)
+    qtbot.waitUntil(lambda: editor.duration > 0, timeout=10000)
+    editor._seek(30)
+    assert editor.metadata_edits["title"].text() == "my_title"
+
+
+def test_defaults_come_from_the_project_config(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    window.project.config.set("metadata_titles", ["first_part"])
+    window.project.config.set("metadata_genre", "Podcast")
+    window.edit_file(make_wav(tmp_path / "a.wav", 30))
+    qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
+    editor = window.editor_view
+    editor._seek(5)
+    editor._cut()
+    editor._seek(10)
+    editor._cut()
+    editor._seek(7)
+    assert editor.metadata_edits["title"].text().startswith("first_part_")
+    assert editor.metadata_edits["genre"].text() == "Podcast"
+
+
+def test_typing_in_a_field_does_not_trigger_the_shortcuts(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(10)
+    field = editor.metadata_edits["artist"]
+    field.setFocus()
+    playhead = editor.timeline.playhead
+    for key in (Qt.Key_J, Qt.Key_Space, Qt.Key_C, Qt.Key_L):
+        qtbot.keyClick(field, key)
+    assert field.text() == "j cl"
+    assert not editor.is_playing
+    assert editor.timeline.playhead == playhead
+    assert editor.session.pending_track_start is None
+    assert editor.session.tracks[0].metadata == {"artist": "j cl"}
+
+
+# --- exporting --------------------------------------------------------------------------
+
+def test_export_needs_a_track_and_an_exports_folder(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    editor._refresh_edits()
+    assert not editor.export_button.isEnabled()  # no tracks yet
+    make_two_tracks(editor)
+    assert editor.export_button.isEnabled()
+    editor.exports_dir = None
+    editor._refresh_edits()
+    assert not editor.export_button.isEnabled()
+
+
+def test_exporting_writes_the_tracks_and_marks_the_edits_exported(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    editor._seek(10)
+    editor.metadata_edits["artist"].textEdited.emit("someone")
+    editor.metadata_edits["album"].textEdited.emit("easter/service")
+
+    editor.export_button.click()
+    assert not editor.export_button.isEnabled() and not editor.back_button.isEnabled()  # busy
+    qtbot.waitUntil(lambda: editor.session.exported, timeout=20000)
+    assert editor.export_button.isEnabled() and editor.back_button.isEnabled()
+    folder = tmp_path / "exports" / "easter_service"
+    names = sorted(p.name for p in folder.iterdir())
+    assert len(names) == 2 and names[0].startswith("01_sermonette_") and names[1].startswith("02_announcements_")
+    assert b"someone" in (folder / names[0]).read_bytes()[:2000]
+    assert "Exported 2 tracks" in editor.status_label.text()
+    assert json.loads((tmp_path / "service.wav.edits.json").read_text())["exported"] is True
+
+
+def test_changing_the_edits_after_an_export_clears_the_flag(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    editor.export_button.click()
+    qtbot.waitUntil(lambda: editor.session.exported, timeout=20000)
+    editor._seek(10)
+    editor.metadata_edits["artist"].textEdited.emit("someone")
+    assert not editor.session.exported
+    assert "exported" not in json.loads((tmp_path / "service.wav.edits.json").read_text())
+
+
+def test_edits_made_during_an_export_are_not_marked_exported(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    editor._seek(10)
+    editor.export_button.click()
+    editor.metadata_edits["artist"].textEdited.emit("someone")  # before the result is handled
+    qtbot.waitUntil(lambda: editor.export_button.isEnabled(), timeout=20000)
+    assert not editor.session.exported
+    assert "changed during the export" in editor.status_label.text()
+
+
+def test_a_failed_export_is_reported(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    (tmp_path / "service.wav").unlink()
+    editor.export_button.click()
+    qtbot.waitUntil(lambda: "Could not export" in editor.status_label.text(), timeout=20000)
+    assert editor.export_button.isEnabled() and not editor.session.exported
+
+
+def test_closing_the_file_waits_for_a_running_export(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    editor.export_button.click()
+    editor.unload()
+    assert len(list((tmp_path / "exports").rglob("*.mp3"))) == 2  # finished before the file was let go
+    assert not editor.export_button.isEnabled()
+
+
+# --- temporary files are cleaned up when the project is closed ---------------------------
+
+def make_service(project, name, exported):
+    service = project.root / "recordings" / name
+    service.mkdir(parents=True)
+    make_wav(service / "source.wav", 3)
+    (service / "full_service.mp3").write_bytes(b"mp3")
+    from splitsermon.edits import EditSession
+
+    session = EditSession(3.0, service / "edits.json")
+    session.track_start(0.5)
+    session.track_end(2.0)
+    if exported:
+        session.mark_exported()
+    return service
+
+
+def test_closing_the_window_removes_the_temporary_files_of_exported_services_only(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    done = make_service(window.project, "service_20261220_100000", exported=True)
+    pending = make_service(window.project, "service_20261227_100000", exported=False)
+    window.close()
+    assert [p.name for p in done.iterdir()] == ["full_service.mp3"]
+    assert sorted(p.name for p in pending.iterdir()) == ["edits.json", "full_service.mp3", "source.wav"]
+
+
+def test_opening_another_project_cleans_up_the_one_that_is_closed(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    old = make_service(window.project, "service_20261220_100000", exported=True)
+    window.open_project(tmp_path / "event")
+    assert [p.name for p in old.iterdir()] == ["full_service.mp3"]
+
+
+def test_an_exported_service_that_is_open_in_the_editor_is_cleaned_up_on_close(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    service = make_service(window.project, "service_20261220_100000", exported=True)
+    window.edit_file(service / "source.wav")
+    qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
+    window.close()
+    assert not (service / "source.wav").exists() and not (service / "edits.json").exists()
+
+
+def test_the_window_exports_into_the_projects_exports_folder(qtbot, tmp_path):
+    window = make_window(qtbot, tmp_path)
+    window.edit_file(make_wav(tmp_path / "a.wav", 30))
+    qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
+    editor = window.editor_view
+    editor._seek(5)
+    editor._cut()
+    editor._seek(10)
+    editor._cut()
+    editor.export_button.click()
+    qtbot.waitUntil(lambda: editor.session.exported, timeout=20000)
+    assert len(list((window.project.root / "exports").rglob("01_sermonette_*.mp3"))) == 1

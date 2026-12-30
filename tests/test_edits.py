@@ -250,3 +250,115 @@ def test_unreadable_edits_are_kept_aside(tmp_path):
     session = EditSession(1000, path)
     assert session.tracks == []
     assert (tmp_path / "edits.json.corrupt").read_text() == "{broken"
+
+
+# --- metadata ----------------------------------------------------------------------------
+
+def test_metadata_is_saved_with_the_edits_and_reloaded(tmp_path):
+    path = tmp_path / "edits.json"
+    session = session_with_tracks((10, 100), (200, 300), path=path)
+    session.set_metadata(1, "artist", "someone")
+    session.set_album("my_album")
+    saved = json.loads(path.read_text())
+    assert "metadata" not in saved["tracks"][0]
+    assert saved["tracks"][1]["metadata"] == {"artist": "someone"}
+    assert saved["album"] == "my_album"
+
+    again = EditSession(1000.0, path)
+    assert [t.metadata for t in again.tracks] == [{}, {"artist": "someone"}]
+    assert again.album == "my_album"
+
+
+def test_a_metadata_value_goes_back_to_the_default(tmp_path):
+    path = tmp_path / "edits.json"
+    session = session_with_tracks((10, 100), path=path)
+    session.set_metadata(0, "title", "x")
+    session.set_metadata(0, "title", None)
+    session.set_album("x")
+    session.set_album(None)
+    assert session.tracks[0].metadata == {} and session.album is None
+    assert "album" not in json.loads(path.read_text())
+
+
+def test_metadata_survives_undo_and_resizing():
+    session = session_with_tracks((10, 100), (200, 300))
+    session.set_metadata(0, "artist", "someone")
+    session.resize_track(0, "end", 150)
+    assert session.tracks[0].metadata == {"artist": "someone"}
+    session.delete_track(0)
+    session.undo()
+    assert session.tracks[0].metadata == {"artist": "someone"}
+    session.undo()  # undoes the resize; the metadata was not part of it
+    assert session.tracks[0].metadata == {"artist": "someone"}
+
+
+def test_unreadable_metadata_keeps_the_file_aside(tmp_path):
+    path = tmp_path / "edits.json"
+    path.write_text(json.dumps({"tracks": [{"start": 1, "end": 5, "removed": [], "metadata": ["nope"]}]}))
+    assert EditSession(100.0, path).tracks == []
+    assert (tmp_path / "edits.json.corrupt").exists()
+
+
+# --- exporting and cleaning up ----------------------------------------------------------
+
+def test_a_track_is_exported_as_the_parts_around_its_removed_sections():
+    session = session_with_tracks((10, 100))
+    assert session.tracks[0].segments() == [(10, 100)]
+    session.removal_start(20)
+    session.removal_end(30)
+    session.removal_start(90)
+    session.removal_end(100)
+    assert session.tracks[0].segments() == [(10, 20), (30, 90)]
+    assert sum(b - a for a, b in session.tracks[0].segments()) == session.tracks[0].length
+
+
+def test_the_exported_flag_is_saved_and_any_change_clears_it(tmp_path):
+    path = tmp_path / "edits.json"
+    session = session_with_tracks((10, 100), path=path)
+    session.mark_exported()
+    assert json.loads(path.read_text())["exported"] is True
+    assert EditSession(1000.0, path).exported
+
+    revision = session.revision
+    session.set_metadata(0, "artist", "someone")
+    assert not session.exported and session.revision == revision + 1
+    assert "exported" not in json.loads(path.read_text())
+
+
+def make_service(recordings, name, exported):
+    service = recordings / name
+    service.mkdir(parents=True)
+    (service / "source.wav").write_bytes(b"wav")
+    (service / "full_service.mp3").write_bytes(b"mp3")
+    session = session_with_tracks((10, 100), path=service / "edits.json")
+    if exported:
+        session.mark_exported()
+    return service
+
+
+def test_cleaning_up_removes_only_what_belongs_to_exported_services(tmp_path):
+    from splitsermon.edits import clean_up_exported
+
+    recordings = tmp_path / "recordings"
+    done = make_service(recordings, "service_20261220_100000", exported=True)
+    pending = make_service(recordings, "service_20261227_100000", exported=False)
+    (recordings / "notes.txt").write_text("keep")
+
+    removed = clean_up_exported(recordings)
+    assert sorted(p.name for p in removed) == ["edits.json", "source.wav"]
+    assert [p.name for p in done.iterdir()] == ["full_service.mp3"]
+    assert sorted(p.name for p in pending.iterdir()) == ["edits.json", "full_service.mp3", "source.wav"]
+    assert (recordings / "notes.txt").exists()
+    assert clean_up_exported(recordings) == []  # nothing left to do
+    assert clean_up_exported(tmp_path / "missing") == []
+
+
+def test_cleaning_up_skips_unreadable_edits(tmp_path):
+    from splitsermon.edits import clean_up_exported
+
+    service = tmp_path / "recordings" / "service_20261220_100000"
+    service.mkdir(parents=True)
+    (service / "source.wav").write_bytes(b"wav")
+    (service / "edits.json").write_text("[1, 2")
+    assert clean_up_exported(tmp_path / "recordings") == []
+    assert (service / "source.wav").exists()

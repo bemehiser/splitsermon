@@ -1,0 +1,5 @@
+- When an auto-stop is activated, there should be a button to cancel the stop and let the recording continue recording with a manual stop. This way if a sermon runs long the user can continue the recording past the expected end time
+- there is a "back to recording" button which takes us back to the recording. There should also be a button which takes us from recording to editing mode, if we switch back to recording mode but want to just switch into editing mode again with the existing recording file. This can currently be done by loading the existing service.wav file with Open audio file, but it's not very intuitive. Suggest fixes, and improve the flow.
+- We don't need to set genre at all - leave it out of the metadata
+- We should set the year in the metadata
+- We should allow setting a comment in the metadata, but it can be blank by default

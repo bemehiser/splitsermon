@@ -1,7 +1,9 @@
 """The edit list: tracks cut from a recording, with sections removed from inside them.
 
 The audio file is never changed. The edit list is saved next to it (as edits.json for a
-service's source.wav) every time it changes, so editing can be resumed later.
+service's source.wav) every time it changes, so editing can be resumed later. It also holds the
+metadata the user changed, which is applied at export. Like source.wav it is a temporary file:
+when a project is closed, the source.wav and edits.json of every exported service are removed.
 """
 
 import json
@@ -25,6 +27,7 @@ class Track:
     start: float
     end: float
     removed: list[tuple[float, float]] = field(default_factory=list)  # sorted, inside start..end
+    metadata: dict[str, str] = field(default_factory=dict)  # only the values changed from the defaults
 
     @property
     def length(self) -> float:
@@ -32,7 +35,19 @@ class Track:
         return self.end - self.start - sum(b - a for a, b in self.removed)
 
     def copy(self) -> "Track":
-        return Track(self.start, self.end, list(self.removed))
+        return Track(self.start, self.end, list(self.removed), dict(self.metadata))
+
+    def segments(self) -> list[tuple[float, float]]:
+        """The parts of the recording that make up the exported track, in order."""
+        parts = []
+        position = self.start
+        for a, b in self.removed:
+            if a > position:
+                parts.append((position, a))
+            position = b
+        if self.end > position:
+            parts.append((position, self.end))
+        return parts
 
 
 def edits_path_for(audio: Path) -> Path:
@@ -40,6 +55,28 @@ def edits_path_for(audio: Path) -> Path:
     if audio.name == SOURCE_FILENAME:
         return audio.with_name("edits.json")
     return audio.with_name(audio.name + ".edits.json")
+
+
+def clean_up_exported(recordings_dir: Path) -> list[Path]:
+    """Delete the source.wav and edits.json of every service whose edits were exported.
+
+    A service that was never exported, or was changed since, keeps its files. A file that cannot
+    be deleted now (for example because it is in use) is left for the next time.
+    """
+    removed: list[Path] = []
+    if not recordings_dir.is_dir():
+        return removed
+    for service in sorted(recordings_dir.iterdir()):
+        edits = edits_path_for(service / SOURCE_FILENAME)
+        try:
+            if json.loads(edits.read_text(encoding="utf-8")).get("exported") is not True:
+                continue
+            for path in (service / SOURCE_FILENAME, edits):  # the flag goes last, so a failure is retried
+                path.unlink(missing_ok=True)
+                removed.append(path)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return removed
 
 
 def _merge(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -62,6 +99,9 @@ class EditSession:
         self.duration = duration
         self.path = Path(path) if path else None
         self.tracks: list[Track] = []
+        self.album: str | None = None  # the album is the same for every track; None means the default
+        self.exported = False  # the tracks were exported as they are now; any change clears it
+        self.revision = 0  # counts the changes, so a slow export can tell whether the edits moved on
         self.pending_track_start: float | None = None
         self.pending_removal_start: float | None = None
         self._undo: list[list[Track]] = []
@@ -117,6 +157,19 @@ class EditSession:
     def delete_track(self, index: int) -> None:
         self.begin_change()
         del self.tracks[index]
+        self.save()
+
+    # --- metadata -------------------------------------------------------
+    def set_metadata(self, index: int, name: str, value: str | None) -> None:
+        """Change one metadata value of a track. None goes back to the default. Not part of undo."""
+        if value is None:
+            self.tracks[index].metadata.pop(name, None)
+        else:
+            self.tracks[index].metadata[name] = value
+        self.save()
+
+    def set_album(self, value: str | None) -> None:
+        self.album = value
         self.save()
 
     # --- removing sections inside a track -------------------------------
@@ -201,15 +254,29 @@ class EditSession:
 
     # --- saving ---------------------------------------------------------
     def save(self) -> None:
+        """Write the edits after a change."""
+        self.exported = False
+        self.revision += 1
+        self._write()
+
+    def mark_exported(self) -> None:
+        self.exported = True
+        self._write()
+
+    def _write(self) -> None:
         if self.path is None:
             return
-        data = {
-            "edits_version": EDITS_VERSION,
-            "duration": self.duration,
-            "tracks": [
-                {"start": t.start, "end": t.end, "removed": [list(r) for r in t.removed]} for t in self.tracks
-            ],
-        }
+        tracks = []
+        for t in self.tracks:
+            entry: dict = {"start": t.start, "end": t.end, "removed": [list(r) for r in t.removed]}
+            if t.metadata:
+                entry["metadata"] = t.metadata
+            tracks.append(entry)
+        data: dict = {"edits_version": EDITS_VERSION, "duration": self.duration, "tracks": tracks}
+        if self.album is not None:
+            data["album"] = self.album
+        if self.exported:
+            data["exported"] = True
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.path)
@@ -218,19 +285,28 @@ class EditSession:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             tracks = [
-                Track(float(t["start"]), float(t["end"]), [(float(a), float(b)) for a, b in t["removed"]])
+                Track(
+                    float(t["start"]),
+                    float(t["end"]),
+                    [(float(a), float(b)) for a, b in t["removed"]],
+                    {str(k): str(v) for k, v in t.get("metadata", {}).items()},
+                )
                 for t in data["tracks"]
             ]
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            album = data.get("album")
+            album = None if album is None else str(album)
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
             # Keep the unreadable file instead of overwriting it.
             self.path.replace(self.path.with_name(self.path.name + ".corrupt"))
             return
+        self.album = album
+        self.exported = data.get("exported") is True
         previous_end = 0.0
         for track in sorted(tracks, key=lambda t: t.start):
             start, end = max(track.start, previous_end), min(track.end, self.duration)
             if end - start >= MIN_LENGTH:
                 removed = _merge(_clip_removed(track.removed, start, end))
-                self.tracks.append(Track(start, end, removed))
+                self.tracks.append(Track(start, end, removed, track.metadata))
                 previous_end = end
 
     def _clamp(self, seconds: float) -> float:

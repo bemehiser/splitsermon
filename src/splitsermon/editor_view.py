@@ -1,13 +1,17 @@
-"""The editing view: waveform timeline, playback, zoom and edit controls."""
+"""The editing view: waveform timeline, playback, zoom, edit controls and track metadata."""
 
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QPushButton,
     QScrollBar,
@@ -15,10 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.edits import EditError, EditSession, edits_path_for
+from splitsermon.config import DEFAULTS, Config
+from splitsermon.edits import EditError, EditSession, Track, edits_path_for
+from splitsermon.export import export_tracks, safe_name
+from splitsermon.metadata import default_metadata, effective_metadata, service_datetime
 from splitsermon.peaks import compute_peaks
 from splitsermon.player import QtPlayer
 from splitsermon.timeline import TimelineWidget, format_time
+from splitsermon.widgets import make_revert_button
 
 END_OF_AUDIO_TOLERANCE = 0.05  # seconds
 NUDGE_FRACTION = 0.01  # arrow keys move the playhead by this fraction of the visible span
@@ -43,11 +51,44 @@ class PeaksWorker(QThread):
             self.loaded.emit(self.path, peaks, duration)
 
 
+class ExportWorker(QThread):
+    """Encodes the tracks off the UI thread."""
+
+    done = Signal(object)  # the files written
+    failed = Signal(str)
+
+    def __init__(self, source: Path, tracks: list[Track], metadata: list[dict], folder: Path, bitrate: int) -> None:
+        super().__init__()
+        self._arguments = (source, tracks, metadata, folder, bitrate)
+
+    def run(self) -> None:
+        try:
+            paths = export_tracks(*self._arguments)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        else:
+            self.done.emit(paths)
+
+
 class EditorView(QWidget):
     back_requested = Signal()
 
-    def __init__(self, player_factory: Callable[[], object] = QtPlayer) -> None:
+    def __init__(
+        self,
+        player_factory: Callable[[], object] = QtPlayer,
+        config: Config | None = None,
+        exports_dir: Callable[[], Path] | None = None,
+    ) -> None:
         super().__init__()
+        self.config = config  # the project's settings; the built-in defaults are used without it
+        self.exports_dir = exports_dir  # where the tracks are exported; exporting is off without it
+        self._export_worker: ExportWorker | None = None
+        self._export_session: EditSession | None = None
+        self._export_revision = 0
+        self._export_folder: Path | None = None
+        self._exporting = False
+        self._service_when = datetime.now()
+        self._shown_track: int | None = None  # the track whose metadata the form shows
         self._player_factory = player_factory
         self._player = None
         self._worker: PeaksWorker | None = None
@@ -95,13 +136,39 @@ class EditorView(QWidget):
         self.delete_button.setToolTip("Delete the track at the playhead. The audio itself is not changed.")
         self.undo_button = QPushButton("Undo")
         self.redo_button = QPushButton("Redo")
+        self.export_button = QPushButton("Export tracks")
+        self.export_button.setToolTip(
+            "Save every track as an mp3 in the exports folder, with its metadata. "
+            "When the project is closed, the full recording and the edits of exported services are deleted."
+        )
         self.edit_buttons = (
             self.track_start_button, self.track_end_button, self.remove_start_button, self.remove_end_button,
             self.restore_button, self.delete_button, self.undo_button, self.redo_button,
         )
         self.track_list = QListWidget()
-        self.track_list.setMaximumHeight(110)
         self.track_list.setToolTip("The tracks that will be exported. Click one to jump to its start.")
+        self.timeline.setFocusPolicy(Qt.ClickFocus)  # so clicking it takes the keyboard back from a metadata field
+        self.metadata_box = QGroupBox("Metadata")
+        grid = QGridLayout(self.metadata_box)
+        self.metadata_edits: dict[str, QLineEdit] = {}
+        self.metadata_reverts = {}
+        for row, (name, label, tip) in enumerate((
+            ("title", "Title", "The title of the track under the playhead. It starts as a name plus the date."),
+            ("artist", "Artist", "Who speaks on the track under the playhead."),
+            ("album", "Album", "The same for every track. It starts as the name of the service folder."),
+            ("genre", "Genre", "The genre of the track under the playhead."),
+        )):
+            edit = QLineEdit()
+            edit.setToolTip(tip)
+            edit.textEdited.connect(lambda text, name=name: self._metadata_edited(name, text))
+            edit.returnPressed.connect(edit.clearFocus)
+            revert = make_revert_button()
+            revert.clicked.connect(lambda _=False, name=name: self._metadata_reverted(name))
+            grid.addWidget(QLabel(label), row, 0)
+            grid.addWidget(edit, row, 1)
+            grid.addWidget(revert, row, 2)
+            self.metadata_edits[name] = edit
+            self.metadata_reverts[name] = revert
         self.scrollbar = QScrollBar(Qt.Horizontal)
         self.scrollbar.setToolTip("Move through the recording.")
 
@@ -126,8 +193,12 @@ class EditorView(QWidget):
         for button in self.edit_buttons:
             edit_row.addWidget(button)
         edit_row.addStretch()
+        edit_row.addWidget(self.export_button)
         controls.addLayout(edit_row)
-        controls.addWidget(self.track_list)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.track_list, stretch=1)
+        bottom.addWidget(self.metadata_box, stretch=1)
+        controls.addLayout(bottom)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.timeline, stretch=1)
@@ -147,6 +218,7 @@ class EditorView(QWidget):
         self.track_end_button.clicked.connect(self._track_end)
         self.remove_start_button.clicked.connect(self._remove_start)
         self.remove_end_button.clicked.connect(self._remove_end)
+        self.export_button.clicked.connect(self._export)
         self.restore_button.clicked.connect(self._restore_section)
         self.delete_button.clicked.connect(self._delete_track)
         self.undo_button.clicked.connect(lambda: self._change(lambda: self.session.undo()))
@@ -175,6 +247,8 @@ class EditorView(QWidget):
             self._shortcuts.append(shortcut)
 
         self._set_loaded(False)
+        self._fill_metadata()
+        self._update_export_enabled()
 
     # --- loading --------------------------------------------------------
     @property
@@ -193,6 +267,8 @@ class EditorView(QWidget):
 
     def unload(self) -> None:
         self.wait_for_loading()
+        self.wait_for_export()
+        self._exporting = False
         self._stop_playback()
         if self._player is not None:
             self._player.unload()
@@ -213,6 +289,7 @@ class EditorView(QWidget):
         if path != self.path:  # a result for a file that has since been closed
             return
         self.timeline.set_audio(peaks, duration)
+        self._service_when = service_datetime(self.path)
         if self._player is None:
             self._player = self._player_factory()
             self._player.playing_changed.connect(self._playing_changed)
@@ -388,11 +465,104 @@ class EditorView(QWidget):
         self._dragging = False
         self._refresh_edits()
 
+    # --- exporting ------------------------------------------------------
+    def wait_for_export(self) -> None:
+        if self._export_worker is not None:
+            self._export_worker.wait()
+
+    def _update_export_enabled(self) -> None:
+        session = self.session
+        can_export = session is not None and bool(session.tracks) and self.exports_dir is not None
+        self.export_button.setEnabled(can_export and not self._exporting)
+        self.back_button.setEnabled(not self._exporting)
+
+    def _export(self) -> None:
+        session = self.session
+        if session is None or not session.tracks or self._exporting or self.exports_dir is None:
+            return
+        metadata = [effective_metadata(session, i, self.metadata_defaults(i)) for i in range(len(session.tracks))]
+        self._export_folder = self.exports_dir() / safe_name(metadata[0]["album"])
+        bitrate = (self.config.get if self.config else DEFAULTS.get)("mp3_bitrate_kbps")
+        self.wait_for_export()  # the previous worker has finished; make sure it is gone before replacing it
+        self._export_session, self._export_revision = session, session.revision
+        self._export_worker = ExportWorker(
+            self.path, [t.copy() for t in session.tracks], metadata, self._export_folder, bitrate
+        )
+        self._export_worker.done.connect(self._export_done)
+        self._export_worker.failed.connect(self._export_failed)
+        self._exporting = True
+        self._export_worker.start()
+        count = len(session.tracks)
+        self.status_label.setText(f"Exporting {count} track{'s' if count != 1 else ''}...")
+        self._update_export_enabled()
+
+    def _export_done(self, paths: list[Path]) -> None:
+        self._exporting = False
+        self._update_export_enabled()
+        session = self._export_session
+        if session is None or session is not self.session:  # the file was closed meanwhile
+            return
+        if session.revision != self._export_revision:
+            self.status_label.setText("The edits changed during the export. Export again to include the changes.")
+            return
+        session.mark_exported()
+        count = len(paths)
+        self.status_label.setText(f"Exported {count} track{'s' if count != 1 else ''} to {self._export_folder}.")
+
+    def _export_failed(self, message: str) -> None:
+        self._exporting = False
+        self._update_export_enabled()
+        if self._export_session is not None and self._export_session is self.session:
+            self.status_label.setText(f"Could not export the tracks. {message}")
+
+    # --- metadata -------------------------------------------------------
+    def metadata_defaults(self, index: int) -> dict[str, str]:
+        source = self.config.get if self.config else DEFAULTS.get
+        return default_metadata(index, self._service_when, source("metadata_titles"), source("metadata_genre"))
+
+    def _metadata_state(self, name: str) -> tuple[str, bool]:
+        """The value of a field for the shown track, and whether the user changed it from the default."""
+        index = self._shown_track
+        override = self.session.album if name == "album" else self.session.tracks[index].metadata.get(name)
+        if override is None:
+            return self.metadata_defaults(index or 0)[name], False
+        return override, True
+
+    def _fill_metadata(self) -> None:
+        """Show the metadata of the track under the playhead; the album is shown whenever audio is loaded."""
+        for name, edit in self.metadata_edits.items():
+            usable = self.session is not None and (name == "album" or self._shown_track is not None)
+            edit.setEnabled(usable)
+            value, changed = self._metadata_state(name) if usable else ("", False)
+            edit.setText(value)
+            self.metadata_reverts[name].setEnabled(changed)
+
+    def _metadata_edited(self, name: str, text: str) -> None:
+        """Saved straight away, so changing the selected track never loses what was typed."""
+        if self.session is None:
+            return
+        value = None if text == self.metadata_defaults(self._shown_track or 0)[name] else text
+        if name == "album":
+            self.session.set_album(value)
+        else:
+            self.session.set_metadata(self._shown_track, name, value)
+        self.metadata_reverts[name].setEnabled(value is not None)
+
+    def _metadata_reverted(self, name: str) -> None:
+        if name == "album":
+            self.session.set_album(None)
+        else:
+            self.session.set_metadata(self._shown_track, name, None)
+        self._fill_metadata()
+
     def _refresh_edits(self, *, rebuild_list: bool = True) -> None:
         session = self.session
         if session is None:
             self.timeline.set_edits([], None, None, None)
             self.track_list.clear()
+            self._shown_track = None
+            self._fill_metadata()
+            self._update_export_enabled()
             return
         if rebuild_list:
             self.track_list.clear()
@@ -404,9 +574,10 @@ class EditorView(QWidget):
                 )
         self.undo_button.setEnabled(session.can_undo)
         self.redo_button.setEnabled(session.can_redo)
-        self._update_selection()
+        self._update_export_enabled()
+        self._update_selection(force_metadata=rebuild_list)
 
-    def _update_selection(self) -> None:
+    def _update_selection(self, *, force_metadata: bool = False) -> None:
         """The track under the playhead is the selected one."""
         session = self.session
         selected = session.index_at(self.timeline.playhead) if session else None
@@ -418,3 +589,6 @@ class EditorView(QWidget):
         if session is None:
             return
         self.timeline.set_edits(session.tracks, selected, session.pending_track_start, session.pending_removal_start)
+        if force_metadata or selected != self._shown_track:
+            self._shown_track = selected
+            self._fill_metadata()

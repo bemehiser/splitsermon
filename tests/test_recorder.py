@@ -1,0 +1,88 @@
+import wave
+
+import numpy as np
+
+from fakes import FakeStream
+from splitsermon.recorder import BLOCKSIZE, Recorder, recording_filename
+
+
+def make_recorder(tmp_path, *, mono, input_channels):
+    streams = []
+
+    def open_stream(**kwargs):
+        streams.append(FakeStream(**kwargs))
+        return streams[0]
+
+    recorder = Recorder(
+        tmp_path / "recording_20261230_100000.wav",
+        mono=mono,
+        samplerate=8000,
+        input_channels=input_channels,
+        open_stream=open_stream,
+    )
+    recorder.start()
+    return recorder, streams[0]
+
+
+def block(left, right, frames=BLOCKSIZE):
+    return np.array([[left, right]] * frames, dtype=np.int16)
+
+
+def read_wav(path):
+    with wave.open(str(path)) as w:
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+        return w.getnchannels(), data.reshape(-1, w.getnchannels())
+
+
+def test_mono_blends_left_and_right(tmp_path):
+    recorder, stream = make_recorder(tmp_path, mono=True, input_channels=2)
+    stream.feed(block(1000, 3000))
+    recorder.stop()
+    channels, data = read_wav(recorder.path)
+    assert channels == 1
+    assert len(data) == BLOCKSIZE
+    assert set(data.ravel()) == {2000}
+
+
+def test_stereo_keeps_both_channels(tmp_path):
+    recorder, stream = make_recorder(tmp_path, mono=False, input_channels=2)
+    stream.feed(block(1000, 3000))
+    recorder.stop()
+    channels, data = read_wav(recorder.path)
+    assert channels == 2
+    assert (data[0] == [1000, 3000]).all()
+
+
+def test_single_input_channel_is_recorded_as_mono_even_if_stereo_requested(tmp_path):
+    recorder, stream = make_recorder(tmp_path, mono=False, input_channels=1)
+    stream.feed(np.full((BLOCKSIZE, 1), 500, dtype=np.int16))
+    recorder.stop()
+    assert read_wav(recorder.path)[0] == 1
+
+
+def test_pause_drops_audio_until_resumed(tmp_path):
+    recorder, stream = make_recorder(tmp_path, mono=True, input_channels=2)
+    stream.feed(block(100, 100))
+    recorder.pause()
+    stream.feed(block(9000, 9000))
+    recorder.resume()
+    stream.feed(block(200, 200))
+    recorder.stop()
+    _, data = read_wav(recorder.path)
+    assert list(np.unique(data)) == [100, 200]
+    assert recorder.elapsed_seconds == 2 * BLOCKSIZE / 8000
+
+
+def test_peaks_have_one_min_max_pair_per_block(tmp_path):
+    recorder, stream = make_recorder(tmp_path, mono=True, input_channels=2)
+    stream.feed(block(-500, -500))
+    stream.feed(block(700, 700))
+    recorder.stop()
+    assert recorder.peaks().tolist() == [[-500, -500], [700, 700]]
+    assert recorder.error is None
+
+
+def test_recording_filename_contains_date_and_time():
+    from datetime import datetime
+
+    assert recording_filename(datetime(2026, 12, 30, 14, 5, 9)) == "recording_20261230_140509.wav"

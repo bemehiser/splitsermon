@@ -1,0 +1,160 @@
+import numpy as np
+from fakes import FakePlayer, FakeStream
+
+from splitsermon.app import MainWindow
+from splitsermon.project import Project
+from splitsermon.recorder import BLOCKSIZE
+from splitsermon.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME
+from splitsermon.recovery_dialog import RECOVER, RecoveryDialog
+
+
+def make_window(qtbot, tmp_path, input_channels=2):
+    streams = []
+
+    def open_stream(**kwargs):
+        streams.append(FakeStream(**kwargs))
+        return streams[-1]
+
+    window = MainWindow(
+        Project(tmp_path / "church"),
+        tmp_path / "user",
+        input_settings=lambda: (16000, input_channels),
+        open_stream=open_stream,
+        player_factory=FakePlayer,
+        animation_ms=0,
+    )
+    qtbot.addWidget(window)
+    window.show()
+    return window, streams
+
+
+def noise(frames=BLOCKSIZE):
+    return np.random.default_rng(2).normal(0, 3000, (frames, 2)).astype(np.int16)
+
+
+def test_record_pause_stop_saves_service_with_mp3(qtbot, tmp_path):
+    window, streams = make_window(qtbot, tmp_path)
+    view = window.recording_view
+
+    view.record_button.click()
+    assert view.is_recording
+    assert view.record_button.text() == "Stop"
+    assert not window.paths_panel.isEnabled()
+    temp_files = list((window.project.root / "temp").glob("recording_*.wav"))
+    assert len(temp_files) == 1
+
+    streams[0].feed(noise(16000))
+    view.pause_button.click()
+    assert view.pause_button.text() == "Resume"
+    streams[0].feed(noise(16000))  # dropped while paused
+    view.pause_button.click()
+    streams[0].feed(noise(16000))
+    qtbot.waitUntil(lambda: view.elapsed_label.text() == "0:00:02")
+    assert len(window.editor_view.timeline.peaks) == 2
+
+    with qtbot.waitSignal(view.service_saved, timeout=20000) as saved:
+        view.record_button.click()
+    service_dir = saved.args[0]
+
+    assert (service_dir / SOURCE_FILENAME).exists()
+    assert (service_dir / FULL_SERVICE_FILENAME).stat().st_size > 0
+    assert not temp_files[0].exists()
+    assert service_dir.parent == window.project.root / "recordings"
+    qtbot.waitUntil(lambda: window.paths_panel.isEnabled())
+    assert view.record_button.text() == "Record"
+    assert window.mode == "editing"  # a finished recording opens for editing
+    assert window.editor_view.path == service_dir / SOURCE_FILENAME
+
+
+def test_recording_failure_is_reported_not_raised(qtbot, tmp_path):
+    window, _ = make_window(qtbot, tmp_path)
+
+    def no_device():
+        raise RuntimeError("no microphone")
+
+    window.recording_view._input_settings = no_device
+    window.recording_view.record_button.click()
+    assert not window.recording_view.is_recording
+    assert "no microphone" in window.recording_view.status_label.text()
+
+
+def test_settings_are_saved_and_can_be_reverted(qtbot, tmp_path):
+    window, _ = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    config = window.project.config
+    assert config.get("recording_channels") == "mono"
+    assert config.get("mp3_bitrate_kbps") == 128
+    assert not view.channels_revert.isEnabled()
+
+    view.channels_combo.setCurrentIndex(view.channels_combo.findData("stereo"))
+    view.bitrate_spin.setValue(96)
+    assert config.get("recording_channels") == "stereo"
+    assert config.get("mp3_bitrate_kbps") == 96
+    assert view.channels_revert.isEnabled() and view.bitrate_revert.isEnabled()
+
+    view.channels_revert.click()
+    view.bitrate_revert.click()
+    assert config.get("recording_channels") == "mono"
+    assert view.channels_combo.currentData() == "mono"
+    assert config.get("mp3_bitrate_kbps") == 128
+    assert view.bitrate_spin.value() == 128
+
+
+def test_stereo_setting_records_two_channels(qtbot, tmp_path):
+    import wave
+
+    window, streams = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    view.channels_combo.setCurrentIndex(view.channels_combo.findData("stereo"))
+    view.start_recording()
+    streams[0].feed(noise())
+    path = view.recorder.path
+    view.abort_recording()
+    with wave.open(str(path)) as w:
+        assert w.getnchannels() == 2
+
+
+def test_closing_while_recording_keeps_the_file_for_recovery(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    window, streams = make_window(qtbot, tmp_path)
+    window.recording_view.start_recording()
+    streams[0].feed(noise())
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    assert not window.close()
+    assert window.recording_view.is_recording
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    assert window.close()
+    assert len(list((window.project.root / "temp").glob("recording_*.wav"))) == 1
+
+
+def test_unfinished_recordings_are_offered_for_recovery(qtbot, tmp_path, monkeypatch):
+    window, streams = make_window(qtbot, tmp_path)
+    window.recording_view.start_recording()
+    streams[0].feed(noise(16000))
+    window.recording_view.abort_recording()  # leaves the file behind, like a crash
+    leftover = next((window.project.root / "temp").glob("recording_*.wav"))
+
+    shown = []
+
+    def fake_exec(dialog):
+        shown.append([i for i in range(dialog.list.count())])
+        dialog.action = RECOVER
+        return 1
+
+    monkeypatch.setattr(RecoveryDialog, "exec", fake_exec)
+    with qtbot.waitSignal(window.recording_view.service_saved, timeout=20000):
+        window.check_for_unfinished_recordings()
+
+    assert shown == [[0]]
+    assert window.mode == "recording"  # recovering does not jump to the editor
+    assert not leftover.exists()
+    assert len(list((window.project.root / "recordings").glob("service_*/full_service.mp3"))) == 1
+
+
+def test_no_recovery_dialog_when_temp_folder_is_empty(qtbot, tmp_path, monkeypatch):
+    window, _ = make_window(qtbot, tmp_path)
+    monkeypatch.setattr(RecoveryDialog, "exec", lambda self: (_ for _ in ()).throw(AssertionError("shown")))
+    window.check_for_unfinished_recordings()

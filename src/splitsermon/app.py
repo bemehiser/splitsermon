@@ -1,0 +1,166 @@
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnimation, QStandardPaths
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+
+from splitsermon.editor_view import EditorView
+from splitsermon.paths_panel import PathsPanel
+from splitsermon.project import Project
+from splitsermon.recording_view import RecordingView
+from splitsermon.recordings import find_unfinished
+from splitsermon.recovery_dialog import DELETE, RECOVER, RecoveryDialog
+from splitsermon.user_settings import load_last_project, save_last_project
+
+APP_NAME = "SplitSermon"
+RECORDING = "recording"
+EDITING = "editing"
+UNLIMITED_HEIGHT = 16777215  # QWIDGETSIZE_MAX
+
+
+class MainWindow(QMainWindow):
+    def __init__(
+        self, project: Project, user_dir: Path, *, player_factory=None, animation_ms: int = 250, **recording_options
+    ) -> None:
+        super().__init__()
+        self.user_dir = user_dir
+        self.animation_ms = animation_ms  # 0 switches modes immediately
+        self.mode = RECORDING
+        self._transition: tuple[QParallelAnimationGroup, QWidget, QWidget] | None = None
+        self.resize(1100, 700)
+
+        self.recording_view = RecordingView(project, **recording_options)
+        self.editor_view = EditorView(**({"player_factory": player_factory} if player_factory else {}))
+        self.editor_view.controls.setVisible(False)  # the timeline is shared; its controls show only when editing
+        self.paths_panel = PathsPanel(project)
+        self.paths_panel.project_requested.connect(self.open_project)
+        # The project must not change while recording or exporting.
+        self.recording_view.busy_changed.connect(lambda busy: self.paths_panel.setEnabled(not busy))
+        self.recording_view.edit_requested.connect(self.edit_file)
+        self.recording_view.recording_started.connect(self._recording_started)
+        self.recording_view.live_audio.connect(self.editor_view.timeline.set_live)
+        self.editor_view.back_requested.connect(self.show_recording)
+
+        left = QVBoxLayout()
+        left.addWidget(self.recording_view)
+        left.addWidget(self.editor_view, stretch=1)
+        central = QWidget()
+        layout = QHBoxLayout(central)
+        layout.addLayout(left, stretch=1)
+        layout.addWidget(self.paths_panel)
+        self.setCentralWidget(central)
+
+        self._show_project(project)
+
+    def edit_file(self, path: Path) -> None:
+        self.editor_view.load(path)
+        self._set_mode(EDITING)
+
+    def show_recording(self) -> None:
+        """Leave the editor. Edits are saved as they are made."""
+        self.editor_view.unload()
+        self._set_mode(RECORDING)
+
+    def _recording_started(self) -> None:
+        if self.mode == EDITING:  # a scheduled recording began while editing
+            self.show_recording()
+
+    def _set_mode(self, mode: str) -> None:
+        """Swap the recording controls and the editing controls around the shared timeline."""
+        self._finish_transition()
+        if mode == self.mode:
+            return
+        self.mode = mode
+        hiding, showing = self.recording_view, self.editor_view.controls
+        if mode == RECORDING:
+            hiding, showing = showing, hiding
+        if self.animation_ms <= 0:
+            hiding.setVisible(False)
+            showing.setVisible(True)
+            return
+        target = showing.sizeHint().height()
+        start = hiding.height()
+        showing.setMaximumHeight(0)
+        showing.setVisible(True)
+        group = QParallelAnimationGroup(self)
+        for widget, begin, end in ((hiding, start, 0), (showing, 0, target)):
+            animation = QPropertyAnimation(widget, b"maximumHeight", group)
+            animation.setDuration(self.animation_ms)
+            animation.setStartValue(begin)
+            animation.setEndValue(end)
+            animation.setEasingCurve(QEasingCurve.InOutCubic)
+            group.addAnimation(animation)
+        self._transition = (group, hiding, showing)
+        group.finished.connect(self._finish_transition)
+        group.start()
+
+    def _finish_transition(self) -> None:
+        if self._transition is None:
+            return
+        group, hiding, showing = self._transition
+        self._transition = None
+        group.stop()
+        group.deleteLater()
+        hiding.setVisible(False)
+        hiding.setMaximumHeight(UNLIMITED_HEIGHT)
+        showing.setVisible(True)
+        showing.setMaximumHeight(UNLIMITED_HEIGHT)
+
+    def open_project(self, root: Path) -> None:
+        self.show_recording()
+        self._show_project(Project(root))
+        self.paths_panel.set_project(self.project)
+        self.recording_view.set_project(self.project)
+        self.check_for_unfinished_recordings()
+
+    def check_for_unfinished_recordings(self) -> None:
+        """Offer to recover recordings left in the temp folder, e.g. after a crash."""
+        files = find_unfinished(self.project.resolve("temp_dir"))
+        if not files:
+            return
+        dialog = RecoveryDialog(files, self)
+        if not dialog.exec():
+            return
+        chosen = dialog.selected_files()
+        if dialog.action == RECOVER:
+            self.recording_view.finish_files(chosen)
+        elif dialog.action == DELETE:
+            for path in chosen:
+                path.unlink()
+
+    def closeEvent(self, event) -> None:
+        if self.recording_view.is_recording:
+            answer = QMessageBox.question(
+                self,
+                "Recording in progress",
+                "A recording is in progress. Stop it and quit?\n\n"
+                "The recording is kept and can be recovered the next time the application starts.",
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            self.recording_view.abort_recording()
+        self.recording_view.wait_for_export()
+        self.editor_view.unload()
+        super().closeEvent(event)
+
+    def _show_project(self, project: Project) -> None:
+        self.project = project
+        save_last_project(self.user_dir, project.root)
+        self.setWindowTitle(f"{APP_NAME} - {project.name}")
+
+
+def default_project_root() -> Path:
+    documents = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+    return Path(documents) / APP_NAME
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    user_dir = Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation))
+    project = Project(load_last_project(user_dir) or default_project_root())
+    window = MainWindow(project, user_dir)
+    window.show()
+    window.check_for_unfinished_recordings()
+    return app.exec()

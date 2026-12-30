@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "splitsermon"
+version = "0.1.0"
+description = "Record a church service and split it into separate tracks."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "GPL-3.0-or-later"
+dependencies = [
+    "PySide6>=6.7",
+    "numpy>=1.26",
+    "sounddevice>=0.4.6",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.4",
+]
+
+[project.gui-scripts]
+splitsermon = "splitsermon.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/splitsermon"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,386 @@
+"""Recording controls. The live waveform is drawn by the shared timeline."""
+
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from splitsermon.project import Project
+from splitsermon.recorder import BLOCKSIZE, Recorder, default_input_settings, recording_filename
+from splitsermon.recordings import SOURCE_FILENAME, finish_recording
+from splitsermon.schedule import Schedule
+from splitsermon.schedule_panel import SchedulePanel
+from splitsermon.widgets import make_revert_button
+
+
+def format_elapsed(seconds: float) -> str:
+    hours, rest = divmod(int(seconds), 3600)
+    return f"{hours:d}:{rest // 60:02d}:{rest % 60:02d}"
+
+
+class FinishWorker(QThread):
+    """Moves recordings into service folders and exports their mp3 files off the UI thread."""
+
+    finished_service = Signal(Path)
+    failed = Signal(str)
+
+    def __init__(self, files: list[Path], recordings_dir: Path, bitrate_kbps: int) -> None:
+        super().__init__()
+        self.files = files
+        self.recordings_dir = recordings_dir
+        self.bitrate_kbps = bitrate_kbps
+
+    def run(self) -> None:
+        for wav in self.files:
+            try:
+                self.finished_service.emit(finish_recording(wav, self.recordings_dir, self.bitrate_kbps))
+            except Exception as exc:
+                self.failed.emit(f"{wav.name}: {exc}")
+
+
+class RecordingView(QWidget):
+    busy_changed = Signal(bool)  # True while recording or exporting, when the project must not change
+    service_saved = Signal(Path)  # the service folder that was created
+    edit_requested = Signal(Path)  # audio file to open in the editor
+    recording_started = Signal()
+    live_audio = Signal(object, float, float)  # peaks so far, seconds recorded, peaks per second
+
+    def __init__(
+        self,
+        project: Project,
+        input_settings: Callable[[], tuple[int, int]] = default_input_settings,
+        open_stream: Callable | None = None,
+        now: Callable[[], datetime] = datetime.now,
+    ) -> None:
+        super().__init__()
+        self.project = project
+        self._input_settings = input_settings
+        self._open_stream = open_stream
+        self._now = now
+        self.recorder: Recorder | None = None
+        self._worker: FinishWorker | None = None
+        self._exporting = False
+        self._schedule: Schedule | None = None
+        self._stop_deadline: datetime | None = None
+        self._busy = False
+        self._edit_when_done = False
+
+        self.record_button = QPushButton("Record")
+        self.record_button.setToolTip("Start a new recording of the whole service.")
+        self.pause_button = QPushButton("Pause")
+        self.pause_button.setToolTip("Pause the recording. Audio is skipped until you resume.")
+        self.pause_button.setEnabled(False)
+        self.open_button = QPushButton("Open audio file...")
+        self.open_button.setToolTip("Load an existing mp3 or wav file to edit it.")
+        self.schedule_button = QPushButton("Schedule start")
+        self.schedule_button.setCheckable(True)
+        self.schedule_button.setToolTip("Start recording automatically at a future time.")
+        self.schedule_panel = SchedulePanel(now)
+        self.schedule_panel.setVisible(False)
+        self.schedule_label = QLabel()
+        self.elapsed_label = QLabel(format_elapsed(0))
+        self.elapsed_label.setStyleSheet("font-size: 24px; font-family: monospace;")
+
+        self.channels_combo = QComboBox()
+        self.channels_combo.addItem("Mono", "mono")
+        self.channels_combo.addItem("Stereo", "stereo")
+        self.channels_combo.setToolTip(
+            "Mono blends the left and right channels into one. Exported mp3 files are always mono."
+        )
+        self.channels_revert = make_revert_button()
+        self.bitrate_spin = QSpinBox()
+        self.bitrate_spin.setRange(32, 320)
+        self.bitrate_spin.setSuffix(" kbps")
+        self.bitrate_spin.setToolTip("Average bitrate of the exported mp3 files.")
+        self.bitrate_revert = make_revert_button()
+
+        self.status_label = QLabel("Ready to record.")
+
+        controls = QHBoxLayout()
+        controls.addWidget(self.record_button)
+        controls.addWidget(self.pause_button)
+        controls.addWidget(self.schedule_button)
+        controls.addWidget(self.open_button)
+        controls.addWidget(self.elapsed_label)
+        controls.addStretch()
+        controls.addWidget(QLabel("Channels"))
+        controls.addWidget(self.channels_combo)
+        controls.addWidget(self.channels_revert)
+        controls.addWidget(QLabel("MP3 bitrate"))
+        controls.addWidget(self.bitrate_spin)
+        controls.addWidget(self.bitrate_revert)
+        layout = QVBoxLayout(self)
+        layout.addLayout(controls)
+        layout.addWidget(self.schedule_panel)
+        layout.addWidget(self.schedule_label)
+        layout.addWidget(self.status_label)
+
+        self.record_button.clicked.connect(self._toggle_recording)
+        self.pause_button.clicked.connect(self._toggle_pause)
+        self.open_button.clicked.connect(self._choose_audio_file)
+        self.schedule_button.toggled.connect(self._schedule_button_toggled)
+        self.schedule_panel.schedule_requested.connect(self._arm_schedule)
+        self.schedule_panel.cancel_requested.connect(self._disarm_schedule)
+        self.channels_combo.currentIndexChanged.connect(self._channels_changed)
+        self.bitrate_spin.valueChanged.connect(self._bitrate_changed)
+        self.channels_revert.clicked.connect(lambda: self._revert("recording_channels"))
+        self.bitrate_revert.clicked.connect(lambda: self._revert("mp3_bitrate_kbps"))
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(100)
+        self._timer.timeout.connect(self._refresh)
+        self._schedule_timer = QTimer(self)
+        self._schedule_timer.setInterval(250)
+        self._schedule_timer.timeout.connect(self._schedule_tick)
+
+        self.set_project(project)
+
+    @property
+    def is_recording(self) -> bool:
+        return self.recorder is not None
+
+    def set_project(self, project: Project) -> None:
+        self.project = project
+        self._load_settings()
+
+    def _load_settings(self) -> None:
+        config = self.project.config
+        self.channels_combo.blockSignals(True)
+        self.channels_combo.setCurrentIndex(self.channels_combo.findData(config.get("recording_channels")))
+        self.channels_combo.blockSignals(False)
+        self.bitrate_spin.blockSignals(True)
+        self.bitrate_spin.setValue(config.get("mp3_bitrate_kbps"))
+        self.bitrate_spin.blockSignals(False)
+        self._update_revert_buttons()
+
+    def _update_revert_buttons(self) -> None:
+        config = self.project.config
+        self.channels_revert.setEnabled(not config.is_default("recording_channels"))
+        self.bitrate_revert.setEnabled(not config.is_default("mp3_bitrate_kbps"))
+
+    def _channels_changed(self) -> None:
+        self.project.config.set("recording_channels", self.channels_combo.currentData())
+        self._update_revert_buttons()
+
+    def _bitrate_changed(self, value: int) -> None:
+        self.project.config.set("mp3_bitrate_kbps", value)
+        self._update_revert_buttons()
+
+    def _revert(self, key: str) -> None:
+        self.project.config.reset(key)
+        self._load_settings()
+
+    def _choose_audio_file(self) -> None:
+        chosen, _ = QFileDialog.getOpenFileName(
+            self, "Open audio file", str(self.project.resolve("recordings_dir")), "Audio files (*.mp3 *.wav)"
+        )
+        if chosen:
+            self.edit_requested.emit(Path(chosen))
+
+    def _toggle_recording(self) -> None:
+        if self.is_recording:
+            self.stop_recording()
+        else:
+            self.start_recording()
+
+    def start_recording(self) -> None:
+        temp_dir = self.project.resolve("temp_dir")
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            samplerate, input_channels = self._input_settings()
+            options = {"open_stream": self._open_stream} if self._open_stream else {}
+            self.recorder = Recorder(
+                temp_dir / recording_filename(datetime.now()),
+                mono=self.project.config.get("recording_channels") == "mono",
+                samplerate=samplerate,
+                input_channels=input_channels,
+                **options,
+            )
+            self.recorder.start()
+        except Exception as exc:
+            self.recorder = None
+            self.status_label.setText(f"Could not start recording: {exc}")
+            return
+        self._set_recording_ui(True)
+        self._update_busy()
+        self.status_label.setText(f"Recording to {self.recorder.path.name}")
+        self.recording_started.emit()
+        self._refresh_from(self.recorder)
+        self._timer.start()
+
+    def stop_recording(self) -> None:
+        recorder, self.recorder = self.recorder, None
+        self._timer.stop()
+        self._stop_deadline = None
+        if self._schedule is None:
+            self.schedule_label.clear()
+        path = recorder.stop()
+        self._refresh_from(recorder)
+        self._set_recording_ui(False)
+        self.finish_files([path], edit_when_done=True)
+
+    def abort_recording(self) -> None:
+        """Stop without exporting. The raw file stays in the temp folder for recovery."""
+        if self.recorder is not None:
+            self._timer.stop()
+            self.recorder.stop()
+            self.recorder = None
+            self._stop_deadline = None
+            self.schedule_label.clear()
+            self._set_recording_ui(False)
+            self._update_busy()
+
+    def finish_files(self, files: list[Path], *, edit_when_done: bool = False) -> None:
+        """Save raw recordings as services. With edit_when_done the saved recording is opened for editing."""
+        self._edit_when_done = edit_when_done
+        self.record_button.setEnabled(False)
+        self._exporting = True
+        self._update_busy()
+        self.status_label.setText("Saving the recording and exporting the mp3...")
+        config = self.project.config
+        self._worker = FinishWorker(files, self.project.resolve("recordings_dir"), config.get("mp3_bitrate_kbps"))
+        self._worker.finished_service.connect(self._service_finished)
+        self._worker.failed.connect(self._finish_failed)
+        self._worker.finished.connect(self._worker_done)
+        self._worker.start()
+
+    def _worker_done(self) -> None:
+        self.record_button.setEnabled(True)
+        self._exporting = False
+        self._update_busy()
+
+    def _update_busy(self) -> None:
+        busy = self.is_recording or self._exporting or self._schedule is not None
+        if busy != self._busy:
+            self._busy = busy
+            self.busy_changed.emit(busy)
+
+    def _schedule_button_toggled(self, checked: bool) -> None:
+        if checked:
+            if self._schedule is None:
+                self.schedule_panel.prepare()
+        else:
+            self._disarm_schedule()
+        self.schedule_panel.setVisible(checked)
+
+    def _arm_schedule(self, schedule: Schedule) -> None:
+        self._schedule = schedule
+        self.schedule_panel.set_armed(True)
+        self._schedule_timer.start()
+        self._update_busy()
+        self._schedule_tick()
+
+    def _clear_schedule(self) -> None:
+        self._schedule = None
+        self._schedule_timer.stop()
+        self.schedule_panel.set_armed(False)
+        if self._stop_deadline is None:
+            self.schedule_label.clear()
+
+    def _disarm_schedule(self) -> None:
+        self._clear_schedule()
+        self._update_busy()
+
+    def _schedule_tick(self) -> None:
+        schedule = self._schedule
+        if schedule is None:
+            return
+        now = self._now()
+        if now < schedule.start:
+            self.schedule_label.setText(
+                f"Recording starts in {format_elapsed((schedule.start - now).total_seconds())} "
+                f"(at {schedule.start:%Y-%m-%d %H:%M})"
+            )
+            return
+        if self._exporting:
+            self.schedule_label.setText("Waiting for the previous recording to finish exporting...")
+            return
+        # Clear the schedule without announcing "not busy", so the project stays locked
+        # between the schedule ending and the recording starting.
+        self._clear_schedule()
+        self.schedule_button.blockSignals(True)
+        self.schedule_button.setChecked(False)
+        self.schedule_button.blockSignals(False)
+        self.schedule_panel.setVisible(False)
+        if self.is_recording:
+            self.status_label.setText("The scheduled start was skipped because a recording was already running.")
+            return
+        self.start_recording()
+        if self.is_recording:
+            self._stop_deadline = schedule.stop_deadline(now)
+            self._show_stop_countdown()
+        else:
+            self._update_busy()
+
+    def _show_stop_countdown(self) -> None:
+        if self._stop_deadline is None:
+            return
+        remaining = (self._stop_deadline - self._now()).total_seconds()
+        self.schedule_label.setText(
+            f"Recording stops automatically in {format_elapsed(max(remaining, 0))} "
+            f"(at {self._stop_deadline:%Y-%m-%d %H:%M})"
+        )
+
+    def _service_finished(self, service_dir: Path) -> None:
+        self.status_label.setText(f"Saved {service_dir.name} in {service_dir.parent}")
+        self.service_saved.emit(service_dir)
+        if self._edit_when_done:
+            self.edit_requested.emit(service_dir / SOURCE_FILENAME)
+
+    def _finish_failed(self, message: str) -> None:
+        self.status_label.setText(f"Export failed, the recording was kept. {message}")
+
+    def _toggle_pause(self) -> None:
+        recorder = self.recorder
+        if recorder.paused:
+            recorder.resume()
+            self.pause_button.setText("Pause")
+            self.status_label.setText(f"Recording to {recorder.path.name}")
+        else:
+            recorder.pause()
+            self.pause_button.setText("Resume")
+            self.status_label.setText("Paused")
+
+    def _set_recording_ui(self, recording: bool) -> None:
+        self.record_button.setText("Stop" if recording else "Record")
+        self.record_button.setToolTip("Stop and save the recording." if recording else "Start a new recording of the whole service.")
+        self.pause_button.setEnabled(recording)
+        self.open_button.setEnabled(not recording)
+        self.pause_button.setText("Pause")
+        self.channels_combo.setEnabled(not recording)
+        self.channels_revert.setEnabled(not recording and not self.project.config.is_default("recording_channels"))
+
+    def _refresh(self) -> None:
+        recorder = self.recorder
+        if recorder is None:
+            return
+        self._refresh_from(recorder)
+        if self._stop_deadline is not None:
+            if self._now() >= self._stop_deadline:
+                self.stop_recording()
+                return
+            self._show_stop_countdown()
+        if recorder.error is not None:
+            error = recorder.error
+            self.stop_recording()
+            QMessageBox.warning(self, "Recording problem", f"Recording stopped because of an error: {error}")
+
+    def _refresh_from(self, recorder: Recorder) -> None:
+        self.elapsed_label.setText(format_elapsed(recorder.elapsed_seconds))
+        self.live_audio.emit(recorder.peaks(), recorder.elapsed_seconds, recorder.samplerate / BLOCKSIZE)
+
+    def wait_for_export(self) -> None:
+        if self._worker is not None:
+            self._worker.wait()

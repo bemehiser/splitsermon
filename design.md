@@ -37,7 +37,7 @@ SplitSermon
 # System requirements
 - A language should be chosen which makes implementation for Linux, macOS and Windows as easy as possible.
 - The application should be cross-platform.
-- The application should be packaged nicely, like Appimage/.deb/.rpm on Linux, a .dmg with an .app inside of it on macOS, an .exe installer on Windows, etc. The installers should make the application easiliy updatable
+- The application should be packaged nicely, like Appimage/.deb/.rpm on Linux, a .dmg with an .app inside of it on macOS, an .exe installer on Windows, etc.
 
 # Publishing
 - The application will be stored in Github, and published through Github releases.
@@ -51,6 +51,8 @@ SplitSermon
 - cuts can be placed in the timeline to split tracks. Ideally there should be a start and end cut button to define the bounds of a track, and a delete subsection if a chunk needs to be removed from a track. For instance, a sermonette track could have a good start, then there could be an audio issue so there is 30 seconds of bad audio, then the rest of the message. I would want to define the start and end of the sermonette, but remove the glitch.
 - Multiple tracks can be cut from a single recording. From a full length recording, there will usually be 3 or more sequential tracks. The tracks often have dead space between them when speakers are walking off stage, and others are walking on stage. This dead space should be removable.
 - Selecting a track should populate the metadata editor fields for the track in the metadata ui area. Changes made to the metadata are saved for the track when another track is selected, and will be applied during export. Default metadata should be populated.
+- Keyboard controls should be available for editing. Space should play/pause, c should cut, left-right arrows should move the cursor in the timeline. Additionally, j, k, h, and l should move the cursor. j, k should be left and right, and h, l should jump left and right by an entire visual frame.
+- zoom should be available for precisely placing the cursor
 
 # Automatic editing (stretch goal)
 - automatic editing of services

@@ -337,7 +337,9 @@ def test_the_metadata_form_follows_the_track_under_the_playhead(qtbot, tmp_path)
     editor._seek(30)
     assert edits["title"].text().startswith("announcements_")
     assert edits["artist"].text() == ""
-    assert edits["genre"].text() == "Speech"
+    assert edits["year"].text() == str(editor._service_when.year)
+    assert edits["comment"].text() == ""
+    assert "genre" not in edits
     assert edits["album"].text().startswith("service_")
     editor._seek(10)
     assert edits["title"].text().startswith("sermonette_")
@@ -372,10 +374,10 @@ def test_typing_the_default_back_is_not_a_change(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path, seconds=60)
     make_two_tracks(editor)
     editor._seek(10)
-    default = editor.metadata_edits["genre"].text()
-    editor.metadata_edits["genre"].textEdited.emit("Other")
-    assert editor.session.tracks[0].metadata == {"genre": "Other"}
-    editor.metadata_edits["genre"].textEdited.emit(default)
+    default = editor.metadata_edits["comment"].text()
+    editor.metadata_edits["comment"].textEdited.emit("a note")
+    assert editor.session.tracks[0].metadata == {"comment": "a note"}
+    editor.metadata_edits["comment"].textEdited.emit(default)
     assert editor.session.tracks[0].metadata == {}
 
 
@@ -409,7 +411,6 @@ def test_metadata_is_restored_when_the_file_is_opened_again(qtbot, tmp_path):
 def test_defaults_come_from_the_project_config(qtbot, tmp_path):
     window = make_window(qtbot, tmp_path)
     window.project.config.set("metadata_titles", ["first_part"])
-    window.project.config.set("metadata_genre", "Podcast")
     window.edit_file(make_wav(tmp_path / "a.wav", 30))
     qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
     editor = window.editor_view
@@ -419,7 +420,6 @@ def test_defaults_come_from_the_project_config(qtbot, tmp_path):
     editor._cut()
     editor._seek(7)
     assert editor.metadata_edits["title"].text().startswith("first_part_")
-    assert editor.metadata_edits["genre"].text() == "Podcast"
 
 
 def test_typing_in_a_field_does_not_trigger_the_shortcuts(qtbot, tmp_path):

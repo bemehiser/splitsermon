@@ -156,7 +156,8 @@ class EditorView(QWidget):
             ("title", "Title", "The title of the track under the playhead. It starts as a name plus the date."),
             ("artist", "Artist", "Who speaks on the track under the playhead."),
             ("album", "Album", "The same for every track. It starts as the name of the service folder."),
-            ("genre", "Genre", "The genre of the track under the playhead."),
+            ("year", "Year", "The year of the track under the playhead. It starts as the year of the service."),
+            ("comment", "Comment", "A note saved in the track under the playhead. It starts blank."),
         )):
             edit = QLineEdit()
             edit.setToolTip(tip)
@@ -518,7 +519,7 @@ class EditorView(QWidget):
     # --- metadata -------------------------------------------------------
     def metadata_defaults(self, index: int) -> dict[str, str]:
         source = self.config.get if self.config else DEFAULTS.get
-        return default_metadata(index, self._service_when, source("metadata_titles"), source("metadata_genre"))
+        return default_metadata(index, self._service_when, source("metadata_titles"))
 
     def _metadata_state(self, name: str) -> tuple[str, bool]:
         """The value of a field for the shown track, and whether the user changed it from the default."""

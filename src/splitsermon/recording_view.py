@@ -76,6 +76,7 @@ class RecordingView(QWidget):
         self._stop_deadline: datetime | None = None
         self._busy = False
         self._edit_when_done = False
+        self._last_edited: Path | None = None
 
         self.record_button = QPushButton("Record")
         self.record_button.setToolTip("Start a new recording of the whole service.")
@@ -84,12 +85,20 @@ class RecordingView(QWidget):
         self.pause_button.setEnabled(False)
         self.open_button = QPushButton("Open audio file...")
         self.open_button.setToolTip("Load an existing mp3 or wav file to edit it.")
+        self.edit_button = QPushButton("Edit recording")
+        self.edit_button.setToolTip("Go back to editing the file you last edited, with its saved edits.")
+        self.edit_button.setEnabled(False)
         self.schedule_button = QPushButton("Schedule start")
         self.schedule_button.setCheckable(True)
         self.schedule_button.setToolTip("Start recording automatically at a future time.")
         self.schedule_panel = SchedulePanel(now)
         self.schedule_panel.setVisible(False)
         self.schedule_label = QLabel()
+        self.keep_recording_button = QPushButton("Keep recording")
+        self.keep_recording_button.setToolTip(
+            "Cancel the automatic stop and keep recording until you click Stop, for example when the service runs long."
+        )
+        self.keep_recording_button.setVisible(False)
         self.elapsed_label = QLabel(format_elapsed(0))
         self.elapsed_label.setStyleSheet("font-size: 24px; font-family: monospace;")
 
@@ -113,6 +122,7 @@ class RecordingView(QWidget):
         controls.addWidget(self.pause_button)
         controls.addWidget(self.schedule_button)
         controls.addWidget(self.open_button)
+        controls.addWidget(self.edit_button)
         controls.addWidget(self.elapsed_label)
         controls.addStretch()
         controls.addWidget(QLabel("Channels"))
@@ -124,12 +134,18 @@ class RecordingView(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.schedule_panel)
-        layout.addWidget(self.schedule_label)
+        stop_row = QHBoxLayout()
+        stop_row.addWidget(self.schedule_label)
+        stop_row.addWidget(self.keep_recording_button)
+        stop_row.addStretch()
+        layout.addLayout(stop_row)
         layout.addWidget(self.status_label)
 
         self.record_button.clicked.connect(self._toggle_recording)
         self.pause_button.clicked.connect(self._toggle_pause)
         self.open_button.clicked.connect(self._choose_audio_file)
+        self.edit_button.clicked.connect(lambda: self.edit_requested.emit(self._last_edited))
+        self.keep_recording_button.clicked.connect(self._cancel_auto_stop)
         self.schedule_button.toggled.connect(self._schedule_button_toggled)
         self.schedule_panel.schedule_requested.connect(self._arm_schedule)
         self.schedule_panel.cancel_requested.connect(self._disarm_schedule)
@@ -182,6 +198,11 @@ class RecordingView(QWidget):
         self.project.config.reset(key)
         self._load_settings()
 
+    def set_last_edited(self, path: Path | None) -> None:
+        """The file the "Edit recording" button goes back to."""
+        self._last_edited = path
+        self.edit_button.setEnabled(path is not None and not self.is_recording)
+
     def _choose_audio_file(self) -> None:
         chosen, _ = QFileDialog.getOpenFileName(
             self, "Open audio file", str(self.project.resolve("recordings_dir")), "Audio files (*.mp3 *.wav)"
@@ -224,6 +245,7 @@ class RecordingView(QWidget):
         recorder, self.recorder = self.recorder, None
         self._timer.stop()
         self._stop_deadline = None
+        self.keep_recording_button.setVisible(False)
         if self._schedule is None:
             self.schedule_label.clear()
         path = recorder.stop()
@@ -238,6 +260,7 @@ class RecordingView(QWidget):
             self.recorder.stop()
             self.recorder = None
             self._stop_deadline = None
+            self.keep_recording_button.setVisible(False)
             self.schedule_label.clear()
             self._set_recording_ui(False)
             self._update_busy()
@@ -320,9 +343,16 @@ class RecordingView(QWidget):
         self.start_recording()
         if self.is_recording:
             self._stop_deadline = schedule.stop_deadline(now)
+            self.keep_recording_button.setVisible(self._stop_deadline is not None)
             self._show_stop_countdown()
         else:
             self._update_busy()
+
+    def _cancel_auto_stop(self) -> None:
+        """Let the recording run past its automatic stop time; it then ends only when the user stops it."""
+        self._stop_deadline = None
+        self.keep_recording_button.setVisible(False)
+        self.schedule_label.setText("Automatic stop cancelled. The recording continues until you click Stop.")
 
     def _show_stop_countdown(self) -> None:
         if self._stop_deadline is None:
@@ -358,6 +388,7 @@ class RecordingView(QWidget):
         self.record_button.setToolTip("Stop and save the recording." if recording else "Start a new recording of the whole service.")
         self.pause_button.setEnabled(recording)
         self.open_button.setEnabled(not recording)
+        self.edit_button.setEnabled(self._last_edited is not None and not recording)
         self.pause_button.setText("Pause")
         self.channels_combo.setEnabled(not recording)
         self.channels_revert.setEnabled(not recording and not self.project.config.is_default("recording_channels"))

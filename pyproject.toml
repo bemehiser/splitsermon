@@ -14,6 +14,7 @@ dependencies = [
     "numpy>=1.26",
     "sounddevice>=0.4.6",
     "imageio-ffmpeg>=0.5",
+    "mutagen>=1.48.1",
 ]
 
 [project.optional-dependencies]

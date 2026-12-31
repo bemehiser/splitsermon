@@ -19,7 +19,10 @@ def export_mp3(
     tags are ID3 tags such as title and artist; empty values are left out.
     """
     import imageio_ffmpeg
+    from mutagen.id3 import COMM, ID3
 
+    comment = (tags or {}).get("comment")
+    tags = {name: value for name, value in (tags or {}).items() if name != "comment"}  # ffmpeg would write a TXXX frame
     command = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(source)]
     if segments:
         cuts = "".join(
@@ -42,4 +45,9 @@ def export_mp3(
     if result.returncode != 0:
         partial.unlink(missing_ok=True)
         raise RuntimeError(f"mp3 export failed: {result.stderr.strip()}")
+    if comment:  # a real comment frame, which players show
+        id3 = ID3(partial)
+        id3.add(COMM(encoding=3, lang="eng", desc="", text=comment))
+        id3.update_to_v23()  # mutagen reads the year as TDRC, which ID3v2.3 players do not know
+        id3.save(partial, v2_version=3)
     os.replace(partial, destination)

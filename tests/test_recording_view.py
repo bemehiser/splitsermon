@@ -65,6 +65,40 @@ def test_record_pause_stop_saves_service_with_mp3(qtbot, tmp_path):
     assert window.mode == "editing"  # a finished recording opens for editing
     assert window.editor_view.path == service_dir / SOURCE_FILENAME
 
+def test_edit_recording_goes_back_to_the_last_edited_file(qtbot, tmp_path):
+    window, streams = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    assert not view.edit_button.isEnabled()  # nothing has been edited yet
+
+    view.record_button.click()
+    streams[0].feed(noise(16000))
+    assert not view.edit_button.isEnabled()
+    with qtbot.waitSignal(view.service_saved, timeout=20000) as saved:
+        view.record_button.click()
+    source = saved.args[0] / SOURCE_FILENAME
+    qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
+    assert view.edit_button.isEnabled()
+
+    window.editor_view.back_button.click()
+    assert window.mode == "recording" and window.editor_view.path is None
+    assert view.edit_button.isEnabled()
+    view.edit_button.click()
+    assert window.mode == "editing" and window.editor_view.path == source
+
+    window.editor_view.back_button.click()
+    view.record_button.click()
+    assert not view.edit_button.isEnabled()  # disabled while recording
+    view.abort_recording()
+    assert view.edit_button.isEnabled()
+
+
+def test_edit_recording_is_cleared_when_the_project_changes(qtbot, tmp_path):
+    window, _ = make_window(qtbot, tmp_path)
+    window.edit_file(tmp_path / "a.wav")
+    assert window.recording_view.edit_button.isEnabled()
+    window.open_project(tmp_path / "other")
+    assert not window.recording_view.edit_button.isEnabled()
+
 
 def test_recording_failure_is_reported_not_raised(qtbot, tmp_path):
     window, _ = make_window(qtbot, tmp_path)

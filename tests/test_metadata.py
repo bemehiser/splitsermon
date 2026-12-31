@@ -9,7 +9,7 @@ TITLES = DEFAULTS["metadata_titles"]
 
 
 def defaults(index):
-    return default_metadata(index, WHEN, TITLES, DEFAULTS["metadata_genre"])
+    return default_metadata(index, WHEN, TITLES)
 
 
 def test_default_titles_follow_the_service_order_with_a_date():
@@ -22,10 +22,12 @@ def test_default_titles_follow_the_service_order_with_a_date():
     ]
 
 
-def test_the_default_album_matches_the_service_folder_and_genre_is_speech():
+def test_the_default_album_matches_the_service_folder_the_year_is_the_services_and_there_is_no_genre():
     assert defaults(0)["album"] == "service_20261230_151442"
-    assert defaults(0)["genre"] == "Speech"
+    assert defaults(0)["year"] == "2026"
     assert defaults(0)["artist"] == ""
+    assert defaults(0)["comment"] == ""
+    assert "genre" not in defaults(0)
 
 
 def test_the_service_time_comes_from_the_folder_name(tmp_path):
@@ -50,3 +52,11 @@ def test_effective_metadata_applies_the_changes_over_the_defaults():
     values = effective_metadata(session, 0, defaults(0))
     assert values["artist"] == "someone" and values["album"] == "my_album"
     assert values["title"] == "sermonette_2026_12_30"
+
+
+def test_a_genre_saved_by_an_older_version_is_not_exported():
+    session = EditSession(1000.0)
+    session.track_start(10)
+    session.track_end(100)
+    session.set_metadata(0, "genre", "Other")
+    assert "genre" not in effective_metadata(session, 0, defaults(0))

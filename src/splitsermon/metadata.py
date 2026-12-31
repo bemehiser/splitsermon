@@ -8,8 +8,8 @@ from pathlib import Path
 from splitsermon.edits import EditSession
 from splitsermon.recorder import STAMP_FORMAT
 
-FIELDS = ("title", "artist", "album", "genre")
-TRACK_FIELDS = ("title", "artist", "genre")  # the album is the same for every track
+FIELDS = ("title", "artist", "album", "year", "comment")
+TRACK_FIELDS = ("title", "artist", "year", "comment")  # the album is the same for every track
 _SERVICE_FOLDER = re.compile(r"^service_(\d{8}_\d{6})$")
 
 
@@ -21,20 +21,22 @@ def service_datetime(audio: Path) -> datetime:
     return datetime.fromtimestamp(Path(audio).stat().st_mtime)
 
 
-def default_metadata(index: int, when: datetime, titles: list[str], genre: str) -> dict[str, str]:
+def default_metadata(index: int, when: datetime, titles: list[str]) -> dict[str, str]:
     """The metadata a track gets before the user changes anything. index counts from 0."""
     name = titles[index] if index < len(titles) else f"track_{index + 1}"
     return {
         "title": f"{name}_{when:%Y_%m_%d}",
         "artist": "",
         "album": f"service_{when.strftime(STAMP_FORMAT)}",
-        "genre": genre,
+        "year": f"{when.year}",
+        "comment": "",
     }
 
 
 def effective_metadata(session: EditSession, index: int, defaults: Mapping[str, str]) -> dict[str, str]:
     """The metadata to export for a track: the defaults with the user's changes applied."""
-    values = {**defaults, **session.tracks[index].metadata}
+    changes = {name: value for name, value in session.tracks[index].metadata.items() if name in FIELDS}
+    values = {**defaults, **changes}
     if session.album is not None:
         values["album"] = session.album
     return values

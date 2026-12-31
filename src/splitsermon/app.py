@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
 
     def edit_file(self, path: Path) -> None:
         self.editor_view.load(path)
+        self.recording_view.set_last_edited(path)
         self._set_mode(EDITING)
 
     def show_recording(self) -> None:
@@ -125,6 +126,7 @@ class MainWindow(QMainWindow):
 
     def open_project(self, root: Path) -> None:
         self.show_recording()
+        self.recording_view.set_last_edited(None)  # it belongs to the project being left
         self._clean_up_temporary_files()
         self._show_project(Project(root))
         self.editor_view.config = self.project.config

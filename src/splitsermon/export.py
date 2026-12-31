@@ -25,10 +25,11 @@ def export_tracks(
     paths = []
     for number, (track, values) in enumerate(zip(tracks, metadata), start=1):
         path = folder / f"{number:02d}_{safe_name(values['title'])}.mp3"
+        tags = {("date" if name == "year" else name): value for name, value in values.items()}  # ffmpeg's name for the year
         export_mp3(
             source, path, bitrate_kbps,
             segments=track.segments(),
-            tags={**values, "track": f"{number}/{len(tracks)}"},
+            tags={**tags, "track": f"{number}/{len(tracks)}"},
         )
         paths.append(path)
     return paths

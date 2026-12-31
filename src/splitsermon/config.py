@@ -17,7 +17,6 @@ DEFAULTS: dict[str, Any] = {
     "mp3_bitrate_kbps": 128,  # average bitrate of exported mp3 files
     # Default track titles by position; later tracks are named track_<number>. A date is added.
     "metadata_titles": ["sermonette", "announcements", "sermon"],
-    "metadata_genre": "Speech",  # ID3v1 genre 101
 }
 
 

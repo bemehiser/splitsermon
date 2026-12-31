@@ -172,6 +172,38 @@ def test_stop_time_stops_the_recording(qtbot, tmp_path):
         clock.advance(hours=1)
     assert not view.is_recording
 
+def test_the_automatic_stop_can_be_cancelled_to_keep_recording(qtbot, tmp_path):
+    window, clock, streams = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    assert not view.keep_recording_button.isVisible()
+    arm(window, clock() + timedelta(minutes=1), length=90)
+    clock.advance(minutes=1)
+    qtbot.waitUntil(lambda: view.is_recording)
+    streams[0].feed(np.zeros((16000, 2), dtype=np.int16))
+    assert view.keep_recording_button.isVisible()
+
+    view.keep_recording_button.click()
+    assert not view.keep_recording_button.isVisible()
+    assert view._stop_deadline is None
+    clock.advance(minutes=120)  # well past the original stop time
+    qtbot.wait(300)
+    assert view.is_recording
+
+    with qtbot.waitSignal(view.service_saved, timeout=20000):
+        view.record_button.click()  # a manual stop still works
+    assert not view.is_recording
+    assert view.schedule_label.text() == ""
+
+
+def test_the_keep_recording_button_is_only_shown_when_there_is_an_automatic_stop(qtbot, tmp_path):
+    window, clock, streams = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    arm(window, clock() + timedelta(minutes=1))  # no stop time
+    clock.advance(minutes=1)
+    qtbot.waitUntil(lambda: view.is_recording)
+    assert not view.keep_recording_button.isVisible()
+    view.abort_recording()
+
 
 def test_scheduled_start_is_skipped_if_already_recording(qtbot, tmp_path):
     window, clock, streams = make_window(qtbot, tmp_path)

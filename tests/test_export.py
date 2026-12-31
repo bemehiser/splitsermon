@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from mutagen.id3 import ID3
 
 from splitsermon.edits import Track
 from splitsermon.export import export_tracks, safe_name
@@ -48,20 +49,34 @@ def test_a_failed_export_leaves_no_partial_file_and_keeps_an_existing_one(tmp_pa
 
 def test_tags_are_written_as_id3v2_and_id3v1(tmp_path):
     source = make_levels(tmp_path / "s.wav", [3000, 3000])
-    export_mp3(source, tmp_path / "out.mp3", 128, tags={"title": "sermon_2026_12_30", "artist": "", "genre": "Speech"})
+    export_mp3(source, tmp_path / "out.mp3", 128, tags={"title": "sermon_2026_12_30", "artist": "", "date": "2026"})
     data = (tmp_path / "out.mp3").read_bytes()
     assert data[:3] == b"ID3"
-    assert b"sermon_2026_12_30" in data[:2000] and b"Speech" in data[:2000]
+    assert b"sermon_2026_12_30" in data[:2000] and b"TYER" in data[:2000]
     assert b"TPE1" not in data[:2000]  # the empty artist is left out
-    assert data[-128:-125] == b"TAG" and data[-1] == 101  # ID3v1 genre 101 is Speech
+    assert data[-128:-125] == b"TAG"
+    assert data[-128 + 93:-128 + 97] == b"2026"  # the ID3v1 year
+
+
+def test_the_year_and_comment_are_written_and_there_is_no_genre(tmp_path):
+    source = make_levels(tmp_path / "s.wav", [5000] * 4)
+    metadata = [{"title": "sermon", "artist": "", "album": "service_x", "year": "2026", "comment": "recorded live"}]
+    [path] = export_tracks(source, [Track(0, 3)], metadata, tmp_path / "out", 128)
+    data = path.read_bytes()
+    assert data[:4] == b"ID3\x03"
+    tags = ID3(path)
+    assert str(tags["COMM::eng"]) == "recorded live" and str(tags["TDRC"]) == "2026"  # mutagen reads TYER as TDRC
+    assert b"TYER" in data[:2000] and b"TXXX" not in data[:2000] and b"TCON" not in data[:2000]
+    assert data[-128:-125] == b"TAG" and data[-128 + 93:-128 + 97] == b"2026"
+    assert data[-1] == 255  # no ID3v1 genre
 
 
 def test_tracks_are_exported_in_order_with_their_metadata(tmp_path):
     source = make_levels(tmp_path / "s.wav", [5000] * 10)
     tracks = [Track(1, 4), Track(5, 9, removed=[(6, 7)])]
     metadata = [
-        {"title": "sermonette_2026_12_30", "artist": "a", "album": "service_x", "genre": "Speech"},
-        {"title": "sermon: part/2", "artist": "", "album": "service_x", "genre": "Speech"},
+        {"title": "sermonette_2026_12_30", "artist": "a", "album": "service_x", "year": "2026", "comment": ""},
+        {"title": "sermon: part/2", "artist": "", "album": "service_x", "year": "2026", "comment": ""},
     ]
     paths = export_tracks(source, tracks, metadata, tmp_path / "out" / "service_x", 128)
     assert [p.name for p in paths] == ["01_sermonette_2026_12_30.mp3", "02_sermon_part_2.mp3"]

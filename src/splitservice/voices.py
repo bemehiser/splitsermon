@@ -2,8 +2,7 @@
 
 A stamp is the speaker embedding of a sample of a person's voice, saved under their name in voices.db
 in the project root. It never leaves the machine. To recognise a track, three samples are taken
-throughout it and the speaker is accepted only when all three agree (section 6 of
-docs/auto-edit-design.md).
+throughout it and the speaker is accepted only when all three agree.
 """
 
 import sqlite3

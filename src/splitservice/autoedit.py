@@ -1,7 +1,7 @@
 """Auto-edit: find the sermonette, announcements, sermon and local announcements in a full recording.
 
-The pipeline (section 5 of docs/auto-edit-design.md): decode the audio, tell speech from music, tell
-the speakers apart, match the result against the known orders of service and turn the match into tracks.
+The pipeline: decode the audio, tell speech from music, tell the speakers apart, match the result
+against the known orders of service and turn the match into tracks.
 """
 
 from collections.abc import Callable

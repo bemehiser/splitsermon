@@ -1,8 +1,8 @@
 """The orders a service can have, and the matcher that finds which one a list of segments follows.
 
-A service is a list of songs, prayers and talks (section 2 of docs/auto-edit-design.md). The matcher
-lines the segments found in a recording up with each template and keeps the cheapest alignment. It
-knows nothing about audio, so it is tested with hand-written segment lists.
+A service is a list of songs, prayers and talks. The matcher lines the segments found in a recording
+up with each template and keeps the cheapest alignment. It knows nothing about audio, so it is tested
+with hand-written segment lists.
 
 Everything is measured in "cost": 0 is a perfect fit and every oddity adds to it, so a skipped
 announcement of a minute from the host costs little and a missing sermon costs a lot.

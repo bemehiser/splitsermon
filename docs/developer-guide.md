@@ -166,7 +166,7 @@ While recording, armed on a schedule, or exporting, `RecordingView.busy_changed`
 
 ### Auto-edit
 
-The design and its reasoning are in [`auto-edit-design.md`](auto-edit-design.md). In short:
+How it works:
 
 1. `audio_features.decode()` reads the recording as 16 kHz mono; `classify()` gives a speech and a music probability every 0.48 s (YAMNet).
 2. `segments.segments_from_scores()` makes speech and music segments. `speakers.embed_speech()` embeds 1.5 s windows of the speech (WeSpeaker) and `label_windows()`/`speaker_segments()` split the speech into turns by voice.

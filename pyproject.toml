@@ -21,6 +21,9 @@ dev = [
     "pytest>=8",
     "pytest-qt>=4.4",
 ]
+build = [
+    "pyinstaller>=6.10",
+]
 
 [project.gui-scripts]
 splitsermon = "splitsermon.app:main"

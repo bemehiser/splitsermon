@@ -1,11 +1,21 @@
 import sys
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnimation, QStandardPaths
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPropertyAnimation, QStandardPaths, Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QMainWindow,
+    QMessageBox,
+    QSplashScreen,
+    QVBoxLayout,
+    QWidget,
+)
 
 from splitsermon.editor_view import EditorView
 from splitsermon.edits import clean_up_exported
+from splitsermon.icon import app_icon, splash_pixmap
 from splitsermon.paths_panel import PathsPanel
 from splitsermon.project import Project
 from splitsermon.recording_view import RecordingView
@@ -14,6 +24,8 @@ from splitsermon.recovery_dialog import DELETE, RECOVER, RecoveryDialog
 from splitsermon.user_settings import load_last_project, save_last_project
 
 APP_NAME = "SplitSermon"
+DESKTOP_FILE_NAME = "splitsermon"  # matches platforms/linux/splitsermon.desktop
+SPLASH_MS = 1000  # the splash screen stays at least this long
 RECORDING = "recording"
 EDITING = "editing"
 UNLIMITED_HEIGHT = 16777215  # QWIDGETSIZE_MAX
@@ -167,12 +179,31 @@ def default_project_root() -> Path:
     return Path(documents) / APP_NAME
 
 
+def start(project: Project, user_dir: Path, *, splash_ms: int = SPLASH_MS) -> MainWindow:
+    """Show the splash screen while the window is made, then the window."""
+    began = time.monotonic()
+    splash = QSplashScreen(splash_pixmap(), Qt.WindowStaysOnTopHint)
+    splash.setAttribute(Qt.WA_TranslucentBackground)
+    splash.show()
+    QApplication.processEvents()
+    window = MainWindow(project, user_dir)
+
+    def show_window() -> None:
+        window.show()
+        splash.finish(window)
+        window.check_for_unfinished_recordings()
+
+    QTimer.singleShot(max(0, splash_ms - round((time.monotonic() - began) * 1000)), show_window)
+    return window
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setDesktopFileName(DESKTOP_FILE_NAME)
+    app.setWindowIcon(app_icon())
     user_dir = Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation))
-    project = Project(load_last_project(user_dir) or default_project_root())
-    window = MainWindow(project, user_dir)
-    window.show()
-    window.check_for_unfinished_recordings()
-    return app.exec()
+    window = start(Project(load_last_project(user_dir) or default_project_root()), user_dir)
+    code = app.exec()
+    del window  # kept until here so the window is not garbage collected while the application runs
+    return code

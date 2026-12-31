@@ -304,7 +304,9 @@ def test_shortcuts_are_off_until_audio_is_loaded(qtbot):
 
 def test_real_key_presses_reach_the_shortcuts(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
-    press(editor, "Space")
+    editor.activateWindow()
+    qtbot.waitUntil(lambda: editor.window().isActiveWindow(), timeout=2000)
+    qtbot.keyClick(editor, Qt.Key_Space)
     assert editor.is_playing
 
 
@@ -424,6 +426,8 @@ def test_typing_in_a_field_does_not_trigger_the_shortcuts(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path, seconds=60)
     make_two_tracks(editor)
     editor._seek(10)
+    editor.activateWindow()
+    qtbot.waitUntil(lambda: editor.window().isActiveWindow(), timeout=2000)
     field = editor.metadata_edits["artist"]
     field.setFocus()
     playhead = editor.timeline.playhead

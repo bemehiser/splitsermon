@@ -54,3 +54,12 @@ def test_switching_project_uses_separate_config(qtbot, tmp_path):
     assert window.project.config.is_default("exports_dir")
     assert window.paths_panel.config_field.edit.text() == str(window.project.root / "config.json")
     assert load_last_project(tmp_path / "user") == window.project.root
+
+
+def test_start_shows_the_window_after_the_splash(qtbot, tmp_path):
+    from splitsermon.app import start
+
+    window = start(Project(tmp_path / "church"), tmp_path / "user", splash_ms=0)
+    qtbot.addWidget(window)
+    qtbot.waitUntil(window.isVisible, timeout=5000)
+    assert window.windowTitle() == "SplitSermon - church"

@@ -48,6 +48,33 @@ SplitSermon is a desktop app (PySide6/Qt) that runs from source. There is no sep
 
 The first time you record, macOS asks whether the app that launched SplitSermon (Terminal, iTerm, VS Code and so on) may use the microphone. Choose **Allow**. If you chose **Don't Allow**, or recording captures only silence, enable the app under **System Settings > Privacy & Security > Microphone** and restart it.
 
+### The icon
+
+The icon is drawn in code (`src/splitsermon/icon.py`) and is also the splash screen. After changing it, regenerate the files used by the launchers and installers (`.ico`, `.icns`, Linux PNGs) and commit them:
+
+```
+QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
+```
+
+## Build installers
+
+Each script bundles the app with PyInstaller (ffmpeg included) and then makes the installer for its platform. The results go in `dist/`. Build on the platform you are targeting; PyInstaller can't cross-compile. All three need `uv`.
+
+| Platform | Command | Result | Also needs |
+| --- | --- | --- | --- |
+| macOS | `platforms/macos/build.sh` | `SplitSermon-<version>-macos-<arch>.dmg` | nothing (uses the built-in `hdiutil`) |
+| Linux | `platforms/linux/build.sh` | `.deb`, `.rpm` and an AppImage | `libportaudio2` (or `portaudio`) to bundle, [`fpm`](https://fpm.readthedocs.io) for `.deb`/`.rpm`, [`appimagetool`](https://github.com/AppImage/appimagetool) for the AppImage. A package whose tool is missing is skipped. |
+| Windows | `platforms\windows\build.ps1` (PowerShell) | `SplitSermon-<version>-windows-setup.exe` | [Inno Setup 6](https://jrsoftware.org/isinfo.php), with `iscc` on the PATH |
+
+The macOS build has been run and checked. The Linux and Windows scripts are written but haven't been run yet.
+
+The installers are not signed or notarized, so the operating system warns the first time you open the app:
+
+- **macOS:** right-click the app and choose **Open**. The app asks for microphone access the first time you record.
+- **Windows:** in the SmartScreen warning, choose **More info > Run anyway**.
+
+Your projects live in your Documents folder, not the install folder, so installing a newer version over an older one keeps them. SplitSermon doesn't update itself.
+
 ### Where files go
 
 - Recordings are saved in a project folder. The default is `~/Documents/SplitSermon`. You can change the folder in the app, and SplitSermon reopens the last one you used.

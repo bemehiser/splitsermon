@@ -370,8 +370,8 @@ def test_cleaning_up_removes_only_what_belongs_to_exported_services(tmp_path):
     from splitservice.edits import clean_up_exported
 
     recordings = tmp_path / "recordings"
-    done = make_service(recordings, "service_20261220_100000", exported=True)
-    pending = make_service(recordings, "service_20261227_100000", exported=False)
+    done = make_service(recordings, "service_20261220T100000Z", exported=True)
+    pending = make_service(recordings, "service_20261227T100000Z", exported=False)
     (recordings / "notes.txt").write_text("keep")
 
     removed = clean_up_exported(recordings)
@@ -386,7 +386,7 @@ def test_cleaning_up_removes_only_what_belongs_to_exported_services(tmp_path):
 def test_cleaning_up_skips_unreadable_edits(tmp_path):
     from splitservice.edits import clean_up_exported
 
-    service = tmp_path / "recordings" / "service_20261220_100000"
+    service = tmp_path / "recordings" / "service_20261220T100000Z"
     service.mkdir(parents=True)
     (service / "source.wav").write_bytes(b"wav")
     (service / "edits.json").write_text("[1, 2")

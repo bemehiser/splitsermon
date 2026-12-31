@@ -204,7 +204,7 @@ def test_edits_are_saved_next_to_the_audio_and_restored(qtbot, tmp_path):
 
 
 def test_a_service_source_file_saves_edits_json(qtbot, tmp_path):
-    service = tmp_path / "service_20261230_100000"
+    service = tmp_path / "service_20261230T100000Z"
     service.mkdir()
     editor = make_editor(qtbot, service, name="source.wav")
     make_track(editor, 1, 5)

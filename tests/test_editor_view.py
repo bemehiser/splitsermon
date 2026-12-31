@@ -732,8 +732,8 @@ def make_service(project, name, exported):
 
 def test_closing_the_window_removes_the_temporary_files_of_exported_services_only(qtbot, tmp_path):
     window = make_window(qtbot, tmp_path)
-    done = make_service(window.project, "service_20261220_100000", exported=True)
-    pending = make_service(window.project, "service_20261227_100000", exported=False)
+    done = make_service(window.project, "service_20261220T100000Z", exported=True)
+    pending = make_service(window.project, "service_20261227T100000Z", exported=False)
     window.close()
     assert [p.name for p in done.iterdir()] == ["full_service.mp3"]
     assert sorted(p.name for p in pending.iterdir()) == ["edits.json", "full_service.mp3", "source.wav"]
@@ -741,14 +741,14 @@ def test_closing_the_window_removes_the_temporary_files_of_exported_services_onl
 
 def test_opening_another_project_cleans_up_the_one_that_is_closed(qtbot, tmp_path):
     window = make_window(qtbot, tmp_path)
-    old = make_service(window.project, "service_20261220_100000", exported=True)
+    old = make_service(window.project, "service_20261220T100000Z", exported=True)
     window.open_project(tmp_path / "event")
     assert [p.name for p in old.iterdir()] == ["full_service.mp3"]
 
 
 def test_an_exported_service_that_is_open_in_the_editor_is_cleaned_up_on_close(qtbot, tmp_path):
     window = make_window(qtbot, tmp_path)
-    service = make_service(window.project, "service_20261220_100000", exported=True)
+    service = make_service(window.project, "service_20261220T100000Z", exported=True)
     window.edit_file(service / "source.wav")
     qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
     window.close()

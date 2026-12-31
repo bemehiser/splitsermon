@@ -2,6 +2,7 @@ from datetime import datetime
 
 from splitservice.config import DEFAULTS
 from splitservice.edits import EditSession
+from splitservice.recorder import format_stamp
 from splitservice.metadata import default_metadata, effective_metadata, service_datetime
 
 WHEN = datetime(2026, 12, 30, 15, 14, 42)
@@ -23,7 +24,7 @@ def test_default_titles_follow_the_service_order_with_a_date():
 
 
 def test_the_default_album_matches_the_service_folder_the_year_is_the_services_and_there_is_no_genre():
-    assert defaults(0)["album"] == "service_20261230_151442"
+    assert defaults(0)["album"] == f"service_{format_stamp(WHEN)}"
     assert defaults(0)["year"] == "2026"
     assert defaults(0)["artist"] == ""
     assert defaults(0)["comment"] == ""
@@ -31,7 +32,7 @@ def test_the_default_album_matches_the_service_folder_the_year_is_the_services_a
 
 
 def test_the_service_time_comes_from_the_folder_name(tmp_path):
-    folder = tmp_path / "service_20261230_151442"
+    folder = tmp_path / f"service_{format_stamp(WHEN)}"
     folder.mkdir()
     assert service_datetime(folder / "source.wav") == WHEN
 

@@ -94,7 +94,7 @@ The package lives under `src/splitservice/`. `MainWindow` (`app.py`) hosts a sha
 | `recording_view.py` | `RecordingView` UI, `FinishWorker` (`QThread`), channel/bitrate settings, live waveform updates, and scheduled recording state machine. |
 | `recorder.py` | `Recorder` class streaming `int16` audio from `sounddevice.InputStream` through a queue to a writer thread, computing live min/max peaks per `BLOCKSIZE` (1024 frames). |
 | `wav.py` | Crash-safe `WavWriter` (16-bit PCM WAV; updates RIFF/data sizes roughly once per second) and `repair_wav_header()`. |
-| `recordings.py` | `find_unfinished()` (scans `temp_dir` for `recording_YYYYMMDD_HHMMSS.wav`) and `finish_recording()` (repairs header, moves to `recordings/service_<stamp>/source.wav`, exports `full_service.mp3`). |
+| `recordings.py` | `find_unfinished()` (scans `temp_dir` for `recording_YYYYMMDDTHHMMSSZ.wav`) and `finish_recording()` (repairs header, moves to `recordings/service_<stamp>/source.wav`, exports `full_service.mp3`). |
 | `schedule.py` | `Schedule` dataclass (`start`, `max_length`, `stop_at`), validation, and `stop_deadline()`. |
 | `schedule_panel.py` | `SchedulePanel` widget for configuring and arming/canceling a scheduled recording. |
 | `recovery_dialog.py` | `RecoveryDialog` modal prompting to recover, delete, or defer unfinished temp recordings. |

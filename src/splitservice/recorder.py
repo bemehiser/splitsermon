@@ -4,7 +4,7 @@ import array
 import queue
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -13,11 +13,22 @@ from splitservice.wav import WavWriter
 
 BLOCKSIZE = 1024  # frames per audio callback; also the frames covered by one waveform peak
 RECORDING_PREFIX = "recording_"
-STAMP_FORMAT = "%Y%m%d_%H%M%S"
+STAMP_FORMAT = "%Y%m%dT%H%M%SZ"  # ISO 8601 basic, in UTC
+STAMP_PATTERN = r"\d{8}T\d{6}Z"
+
+
+def format_stamp(when: datetime) -> str:
+    """The UTC stamp used in file and folder names. A naive datetime is taken as local time."""
+    return when.astimezone(timezone.utc).strftime(STAMP_FORMAT)
+
+
+def parse_stamp(text: str) -> datetime:
+    """The local (naive) time a stamp stands for."""
+    return datetime.strptime(text, STAMP_FORMAT).replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
 
 
 def recording_filename(when: datetime) -> str:
-    return f"{RECORDING_PREFIX}{when.strftime(STAMP_FORMAT)}.wav"
+    return f"{RECORDING_PREFIX}{format_stamp(when)}.wav"
 
 
 def default_input_settings() -> tuple[int, int]:

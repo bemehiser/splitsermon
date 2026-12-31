@@ -11,7 +11,7 @@ SAMPLERATE = 16000
 
 def make_recording(temp_dir, channels=2, seconds=2, close=True):
     temp_dir.mkdir(exist_ok=True)
-    path = temp_dir / "recording_20261230_100000.wav"
+    path = temp_dir / "recording_20261230T100000Z.wav"
     writer = WavWriter(path, SAMPLERATE, channels)
     noise = np.random.default_rng(1).normal(0, 3000, (seconds * SAMPLERATE, channels))
     writer.write(noise.astype(np.int16))
@@ -26,12 +26,12 @@ def probe(path):
 
 
 def test_find_unfinished_lists_only_recordings_oldest_first(tmp_path):
-    (tmp_path / "recording_20261230_110000.wav").touch()
-    (tmp_path / "recording_20261229_090000.wav").touch()
+    (tmp_path / "recording_20261230T110000Z.wav").touch()
+    (tmp_path / "recording_20261229T090000Z.wav").touch()
     (tmp_path / "notes.txt").touch()
     assert [p.name for p in find_unfinished(tmp_path)] == [
-        "recording_20261229_090000.wav",
-        "recording_20261230_110000.wav",
+        "recording_20261229T090000Z.wav",
+        "recording_20261230T110000Z.wav",
     ]
     assert find_unfinished(tmp_path / "missing") == []
 
@@ -42,7 +42,7 @@ def test_finish_recording_moves_wav_and_exports_mono_mp3(tmp_path):
 
     service_dir = finish_recording(wav, recordings, 128)
 
-    assert service_dir == recordings / "service_20261230_100000"
+    assert service_dir == recordings / "service_20261230T100000Z"
     assert not wav.exists()
     assert (service_dir / SOURCE_FILENAME).exists()
     info = probe(service_dir / FULL_SERVICE_FILENAME)

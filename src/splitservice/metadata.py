@@ -6,18 +6,18 @@ from datetime import datetime
 from pathlib import Path
 
 from splitservice.edits import EditSession
-from splitservice.recorder import STAMP_FORMAT
+from splitservice.recorder import STAMP_PATTERN, format_stamp, parse_stamp
 
 FIELDS = ("title", "artist", "album", "year", "comment")
 TRACK_FIELDS = ("title", "artist", "year", "comment")  # the album is the same for every track
-_SERVICE_FOLDER = re.compile(r"^service_(\d{8}_\d{6})$")
+_SERVICE_FOLDER = re.compile(rf"^service_({STAMP_PATTERN})$")
 
 
 def service_datetime(audio: Path) -> datetime:
     """When the service was recorded: from its service folder's name, else the file's modified time."""
     match = _SERVICE_FOLDER.match(Path(audio).parent.name)
     if match:
-        return datetime.strptime(match.group(1), STAMP_FORMAT)
+        return parse_stamp(match.group(1))
     return datetime.fromtimestamp(Path(audio).stat().st_mtime)
 
 
@@ -27,7 +27,7 @@ def default_metadata(index: int, when: datetime, titles: list[str]) -> dict[str,
     return {
         "title": f"{name}_{when:%Y_%m_%d}",
         "artist": "",
-        "album": f"service_{when.strftime(STAMP_FORMAT)}",
+        "album": f"service_{format_stamp(when)}",
         "year": f"{when.year}",
         "comment": "",
     }

@@ -14,7 +14,7 @@ def make_recorder(tmp_path, *, mono, input_channels):
         return streams[0]
 
     recorder = Recorder(
-        tmp_path / "recording_20261230_100000.wav",
+        tmp_path / "recording_20261230T100000Z.wav",
         mono=mono,
         samplerate=8000,
         input_channels=input_channels,
@@ -83,6 +83,6 @@ def test_peaks_have_one_min_max_pair_per_block(tmp_path):
 
 
 def test_recording_filename_contains_date_and_time():
-    from datetime import datetime
+    from datetime import datetime, timezone
 
-    assert recording_filename(datetime(2026, 12, 30, 14, 5, 9)) == "recording_20261230_140509.wav"
+    assert recording_filename(datetime(2026, 12, 30, 14, 5, 9, tzinfo=timezone.utc)) == "recording_20261230T140509Z.wav"

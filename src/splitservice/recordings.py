@@ -6,12 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 from splitservice.mp3 import export_mp3
-from splitservice.recorder import RECORDING_PREFIX, STAMP_FORMAT
+from splitservice.recorder import RECORDING_PREFIX, STAMP_PATTERN, format_stamp
 from splitservice.wav import repair_wav_header
 
 SOURCE_FILENAME = "source.wav"
 FULL_SERVICE_FILENAME = "full_service.mp3"
-_STAMP = re.compile(rf"^{RECORDING_PREFIX}(\d{{8}}_\d{{6}})\.wav$")
+_STAMP = re.compile(rf"^{RECORDING_PREFIX}({STAMP_PATTERN})\.wav$")
 
 
 def find_unfinished(temp_dir: Path) -> list[Path]:
@@ -29,7 +29,7 @@ def finish_recording(wav_path: Path, recordings_dir: Path, bitrate_kbps: int) ->
     """
     repair_wav_header(wav_path)
     match = _STAMP.match(wav_path.name)
-    stamp = match.group(1) if match else datetime.fromtimestamp(wav_path.stat().st_mtime).strftime(STAMP_FORMAT)
+    stamp = match.group(1) if match else format_stamp(datetime.fromtimestamp(wav_path.stat().st_mtime))
     service_dir = recordings_dir / f"service_{stamp}"
     service_dir.mkdir(parents=True, exist_ok=True)
     source = service_dir / SOURCE_FILENAME

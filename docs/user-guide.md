@@ -34,7 +34,7 @@ The **Project** panel on the right side of the window shows all active paths:
 | --- | --- | --- |
 | **Project folder** | `~/SplitService` | Root folder for the current project. Click **Open...** to switch to or create another project folder. |
 | **Configuration** | `<project>/config.json` | Read-only path to the project's settings file. You can copy this file to another computer to reuse the same settings. |
-| **Recordings folder** | `<project>/recordings` | Stores full-service recordings (`service_YYYYMMDD_HHMMSS/source.wav` and `full_service.mp3`). |
+| **Recordings folder** | `<project>/recordings` | Stores full-service recordings (`service_YYYYMMDDTHHMMSSZ/source.wav` and `full_service.mp3`). |
 | **Exports folder** | `<project>/exports` | Stores the individual split MP3 tracks inside an album subfolder. |
 | **Temporary recordings folder** | `<project>/temp` | Stores raw WAV files while a recording is in progress so they can be recovered if the app or computer stops unexpectedly. |
 
@@ -62,10 +62,10 @@ Before you start recording, you can adjust the project's recording settings on t
 
 1. Click **Record** to start recording from your system's default input device.
    - The button changes to **Stop**, the elapsed timer (`0:00:00`) begins counting, and the live waveform scrolls in the timeline below.
-   - Audio is written continuously to `temp/recording_YYYYMMDD_HHMMSS.wav`.
+   - Audio is written continuously to `temp/recording_YYYYMMDDTHHMMSSZ.wav`.
 2. Click **Pause** at any time to skip incoming audio without ending the recording. Click **Resume** to continue recording into the same file.
 3. Click **Stop** when the service ends.
-   - SplitService finalizes the WAV file, moves it to `<recordings>/service_YYYYMMDD_HHMMSS/source.wav`, exports `<recordings>/service_YYYYMMDD_HHMMSS/full_service.mp3`, and automatically opens `source.wav` in the **Editor** view.
+   - SplitService finalizes the WAV file, moves it to `<recordings>/service_YYYYMMDDTHHMMSSZ/source.wav`, exports `<recordings>/service_YYYYMMDDTHHMMSSZ/full_service.mp3`, and automatically opens `source.wav` in the **Editor** view.
 
 ### Scheduling a recording
 
@@ -179,7 +179,7 @@ The **Metadata** panel displays tags for the track currently under the playhead 
 | --- | --- |
 | **Title** | `<name>_YYYY_MM_DD`, where `<name>` defaults to `sermonette` (track 1), `announcements` (track 2), `sermon` (track 3), and `track_<n>` for later tracks |
 | **Artist** | Blank |
-| **Album** | `service_YYYYMMDD_HHMMSS` (matching the service folder or file timestamp) |
+| **Album** | `service_YYYYMMDDTHHMMSSZ` (matching the service folder or file timestamp) |
 | **Year** | Four-digit year of the recording (`YYYY`) |
 | **Comment** | Blank |
 

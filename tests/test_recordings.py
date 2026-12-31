@@ -62,7 +62,8 @@ def test_bitrate_setting_is_the_average_bitrate(tmp_path):
         mp3 = finish_recording(wav, tmp_path / f"recordings{kbps}", kbps) / FULL_SERVICE_FILENAME
         sizes[kbps] = mp3.stat().st_size * 8 / 10 / 1000  # average kbps over the 10 seconds
     for kbps, average in sizes.items():
-        assert 0.8 * kbps < average < 1.2 * kbps
+        # ABR is approximate: the ffmpeg builds for macOS and Linux differ by up to 25% on white noise
+        assert 0.7 * kbps < average < 1.3 * kbps
 
 
 def duration_seconds(ffmpeg_info):

@@ -45,7 +45,8 @@ def test_the_windows_installer_matches_the_other_files():
 @pytest.mark.parametrize("script", ["macos/build.sh", "linux/build.sh"])
 def test_the_build_scripts_are_runnable_and_valid(script):
     path = PLATFORMS / script
-    assert path.stat().st_mode & 0o111, "the script is not executable"
+    if sys.platform != "win32":  # Windows has no executable bit; git keeps it from the Mac and Linux checkouts
+        assert path.stat().st_mode & 0o111, "the script is not executable"
     assert subprocess.run(["bash", "-n", str(path)], capture_output=True).returncode == 0
 
 

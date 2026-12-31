@@ -29,6 +29,8 @@ sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 
 
 ## 2. Development Setup
 
+SplitService runs from source and has no separate build step: installing the project into a virtual environment is the build. `ffmpeg` is bundled through `imageio-ffmpeg`, so you don't need to install it. On macOS, install `uv` with `brew install uv`; `uv` downloads Python 3.11 to 3.13 if you don't have a suitable version.
+
 1. Clone the repository and enter it:
 
    ```bash
@@ -199,6 +201,8 @@ QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
 ## 7. Building Installers
 
 Installers are built with PyInstaller using `platforms/splitservice.spec` (which bundles `imageio-ffmpeg`'s `ffmpeg` binary, the Auto-edit models from `src/splitservice/model_files/` and, on Linux, `libportaudio.so.2`). Run `python tools/fetch_models.py` first; the spec stops without the models. Output is written to `dist/`. PyInstaller cannot cross-compile, so run each build on its target OS.
+
+The macOS build has been run and checked. The Linux and Windows scripts are written but haven't been run yet.
 
 | Platform | Command | Output | Additional requirements |
 | --- | --- | --- | --- |

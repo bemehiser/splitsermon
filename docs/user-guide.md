@@ -14,6 +14,8 @@ Pre-built installers are not code-signed or notarized, so your operating system 
 - **Windows:** In the Windows SmartScreen prompt, choose **More info** > **Run anyway**.
 - **Linux:** Install via the `.deb` or `.rpm` package, or mark the `.AppImage` executable (`chmod +x SplitService-*.AppImage`) and run it.
 
+Your projects live in your home folder, not the install folder, so installing a newer version over an older one keeps them. SplitService doesn't update itself.
+
 ### Microphone access (macOS)
 
 The first time you start a recording on macOS, the system asks whether SplitService (or the terminal/IDE you launched it from) may use the microphone. Choose **Allow**.

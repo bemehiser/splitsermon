@@ -41,12 +41,12 @@ def test_the_windows_installer_matches_the_other_files():
     assert "SplitSermon.exe" in text  # the name the spec gives the program on Windows
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# Not on Windows: it has no executable bit, and the bash there can be the WSL launcher, not a real shell.
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="needs bash")
 @pytest.mark.parametrize("script", ["macos/build.sh", "linux/build.sh"])
 def test_the_build_scripts_are_runnable_and_valid(script):
     path = PLATFORMS / script
-    if sys.platform != "win32":  # Windows has no executable bit; git keeps it from the Mac and Linux checkouts
-        assert path.stat().st_mode & 0o111, "the script is not executable"
+    assert path.stat().st_mode & 0o111, "the script is not executable"
     assert subprocess.run(["bash", "-n", str(path)], capture_output=True).returncode == 0
 
 

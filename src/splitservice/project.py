@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from splitsermon.config import CONFIG_FILENAME, Config
+from splitservice.config import CONFIG_FILENAME, Config
 
 
 class Project:

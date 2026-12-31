@@ -3,7 +3,7 @@ import wave
 import numpy as np
 
 from fakes import FakeStream
-from splitsermon.recorder import BLOCKSIZE, Recorder, recording_filename
+from splitservice.recorder import BLOCKSIZE, Recorder, recording_filename
 
 
 def make_recorder(tmp_path, *, mono, input_channels):

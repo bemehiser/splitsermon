@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-from splitsermon.edits import EditSession
-from splitsermon.recorder import STAMP_FORMAT
+from splitservice.edits import EditSession
+from splitservice.recorder import STAMP_FORMAT
 
 FIELDS = ("title", "artist", "album", "year", "comment")
 TRACK_FIELDS = ("title", "artist", "year", "comment")  # the album is the same for every track

@@ -1,4 +1,4 @@
-# SplitSermon Developer Guide
+# SplitService Developer Guide
 
 This guide covers setting up a development environment, running tests, understanding the codebase architecture, regenerating icon assets, and building platform installers.
 
@@ -31,8 +31,8 @@ sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 
 1. Clone the repository and enter it:
 
    ```bash
-   git clone <repository-url> splitsermon
-   cd splitsermon
+   git clone <repository-url> splitservice
+   cd splitservice
    ```
 
 2. Create the virtual environment and install runtime + development dependencies:
@@ -44,10 +44,10 @@ sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 
 3. Run the application from source:
 
    ```bash
-   uv run splitsermon
+   uv run splitservice
    ```
 
-   Alternatively, activate `.venv` and run `python -m splitsermon`.
+   Alternatively, activate `.venv` and run `python -m splitservice`.
 
 ### macOS microphone permission during development
 
@@ -72,11 +72,11 @@ QT_QPA_PLATFORM=offscreen uv run pytest
 
 ## 4. Architecture and Module Map
 
-The package lives under `src/splitsermon/`. `MainWindow` (`app.py`) hosts a shared `TimelineWidget` (`timeline.py`) and swaps between **Recording** mode (`RecordingView`) and **Editing** mode (`EditorView`) by animating/toggling the surrounding control panels, while keeping `PathsPanel` visible on the right.
+The package lives under `src/splitservice/`. `MainWindow` (`app.py`) hosts a shared `TimelineWidget` (`timeline.py`) and swaps between **Recording** mode (`RecordingView`) and **Editing** mode (`EditorView`) by animating/toggling the surrounding control panels, while keeping `PathsPanel` visible on the right.
 
 | Module | Responsibility |
 | --- | --- |
-| `__main__.py` | Entry point for `python -m splitsermon`. |
+| `__main__.py` | Entry point for `python -m splitservice`. |
 | `app.py` | `MainWindow`, splash screen (`QSplashScreen`), mode switching (`RECORDING` / `EDITING`), project switching, crash-recovery prompt on startup/open, and cleanup of exported services on close. |
 | `project.py` | `Project` class wrapping a project root directory, its `Config`, and relative/absolute directory resolution (`resolve`, `set_dir`). |
 | `config.py` | `Config` class reading/writing `config.json` atomically (`config_version: 1`). |
@@ -106,7 +106,7 @@ The package lives under `src/splitsermon/`. `MainWindow` (`app.py`) hosts a shar
 
 ### Project configuration (`config.json`)
 
-Stored at `<project_root>/config.json` with `config_version: 1`. Defaults in `src/splitsermon/config.py`:
+Stored at `<project_root>/config.json` with `config_version: 1`. Defaults in `src/splitservice/config.py`:
 
 ```json
 {
@@ -143,7 +143,7 @@ While recording, armed on a schedule, or exporting, `RecordingView.busy_changed`
 
 ## 6. Regenerating Icons
 
-The application icon and splash screen are drawn procedurally in `src/splitsermon/icon.py`. If you modify the icon drawing, regenerate all static icon assets (`icon/splitsermon.svg`, `icon/splitsermon.png`, Linux `hicolor` PNGs/SVG, `platforms/macos/splitsermon.icns`, and `platforms/windows/splitsermon.ico`) and commit them:
+The application icon and splash screen are drawn procedurally in `src/splitservice/icon.py`. If you modify the icon drawing, regenerate all static icon assets (`icon/splitservice.svg`, `icon/splitservice.png`, Linux `hicolor` PNGs/SVG, `platforms/macos/splitservice.icns`, and `platforms/windows/splitservice.ico`) and commit them:
 
 ```bash
 QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
@@ -153,10 +153,10 @@ QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
 
 ## 7. Building Installers
 
-Installers are built with PyInstaller using `platforms/splitsermon.spec` (which bundles `imageio-ffmpeg`'s `ffmpeg` binary and, on Linux, `libportaudio.so.2`). Output is written to `dist/`. PyInstaller cannot cross-compile, so run each build on its target OS.
+Installers are built with PyInstaller using `platforms/splitservice.spec` (which bundles `imageio-ffmpeg`'s `ffmpeg` binary and, on Linux, `libportaudio.so.2`). Output is written to `dist/`. PyInstaller cannot cross-compile, so run each build on its target OS.
 
 | Platform | Command | Output | Additional requirements |
 | --- | --- | --- | --- |
-| **macOS** | `platforms/macos/build.sh` | `dist/SplitSermon-<version>-macos-<arch>.dmg` | `uv` (uses built-in `hdiutil`) |
+| **macOS** | `platforms/macos/build.sh` | `dist/SplitService-<version>-macos-<arch>.dmg` | `uv` (uses built-in `hdiutil`) |
 | **Linux** | `platforms/linux/build.sh` | `.deb`, `.rpm`, and `.AppImage` | `uv`, `libportaudio2` (or `portaudio`), [`fpm`](https://fpm.readthedocs.io) for `.deb`/`.rpm`, [`appimagetool`](https://github.com/AppImage/appimagetool) for AppImage (missing tools skip their target) |
-| **Windows** | `platforms\windows\build.ps1` | `dist\SplitSermon-<version>-windows-setup.exe` | `uv`, [Inno Setup 6](https://jrsoftware.org/isinfo.php) with `iscc` on `PATH` |
+| **Windows** | `platforms\windows\build.ps1` | `dist\SplitService-<version>-windows-setup.exe` | `uv`, [Inno Setup 6](https://jrsoftware.org/isinfo.php) with `iscc` on `PATH` |

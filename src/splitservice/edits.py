@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from splitsermon.recordings import SOURCE_FILENAME
+from splitservice.recordings import SOURCE_FILENAME
 
 EDITS_VERSION = 1
 MIN_LENGTH = 0.1  # seconds; shortest track or removed section

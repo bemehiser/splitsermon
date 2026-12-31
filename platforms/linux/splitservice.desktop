@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=SplitSermon
+Name=SplitService
 GenericName=Church service recorder
 Comment=Record a church service and split it into separate tracks
-Exec=splitsermon
-Icon=splitsermon
+Exec=splitservice
+Icon=splitservice
 Terminal=false
 Categories=AudioVideo;Audio;Recorder;
 Keywords=church;service;sermon;recording;audio;mp3;
-StartupWMClass=splitsermon
+StartupWMClass=splitservice

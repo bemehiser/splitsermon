@@ -3,8 +3,8 @@ import subprocess
 import imageio_ffmpeg
 import numpy as np
 
-from splitsermon.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME, find_unfinished, finish_recording
-from splitsermon.wav import WavWriter
+from splitservice.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME, find_unfinished, finish_recording
+from splitservice.wav import WavWriter
 
 SAMPLERATE = 16000
 

@@ -5,9 +5,9 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from splitsermon.mp3 import export_mp3
-from splitsermon.recorder import RECORDING_PREFIX, STAMP_FORMAT
-from splitsermon.wav import repair_wav_header
+from splitservice.mp3 import export_mp3
+from splitservice.recorder import RECORDING_PREFIX, STAMP_FORMAT
+from splitservice.wav import repair_wav_header
 
 SOURCE_FILENAME = "source.wav"
 FULL_SERVICE_FILENAME = "full_service.mp3"

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from splitsermon.edits import MIN_LENGTH, EditError, EditSession, Track, edits_path_for
+from splitservice.edits import MIN_LENGTH, EditError, EditSession, Track, edits_path_for
 
 
 def session_with_tracks(*ranges, duration=1000.0, path=None):
@@ -337,7 +337,7 @@ def make_service(recordings, name, exported):
 
 
 def test_cleaning_up_removes_only_what_belongs_to_exported_services(tmp_path):
-    from splitsermon.edits import clean_up_exported
+    from splitservice.edits import clean_up_exported
 
     recordings = tmp_path / "recordings"
     done = make_service(recordings, "service_20261220_100000", exported=True)
@@ -354,7 +354,7 @@ def test_cleaning_up_removes_only_what_belongs_to_exported_services(tmp_path):
 
 
 def test_cleaning_up_skips_unreadable_edits(tmp_path):
-    from splitsermon.edits import clean_up_exported
+    from splitservice.edits import clean_up_exported
 
     service = tmp_path / "recordings" / "service_20261220_100000"
     service.mkdir(parents=True)

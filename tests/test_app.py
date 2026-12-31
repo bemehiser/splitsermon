@@ -1,6 +1,6 @@
-from splitsermon.app import APP_NAME, MainWindow
-from splitsermon.project import Project
-from splitsermon.user_settings import load_last_project
+from splitservice.app import APP_NAME, MainWindow
+from splitservice.project import Project
+from splitservice.user_settings import load_last_project
 
 
 def make_window(qtbot, tmp_path):
@@ -57,9 +57,9 @@ def test_switching_project_uses_separate_config(qtbot, tmp_path):
 
 
 def test_start_shows_the_window_after_the_splash(qtbot, tmp_path):
-    from splitsermon.app import start
+    from splitservice.app import start
 
     window = start(Project(tmp_path / "church"), tmp_path / "user", splash_ms=0)
     qtbot.addWidget(window)
     qtbot.waitUntil(window.isVisible, timeout=5000)
-    assert window.windowTitle() == "SplitSermon - church"
+    assert window.windowTitle() == "SplitService - church"

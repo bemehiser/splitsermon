@@ -4,8 +4,8 @@ import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from splitsermon.edits import Track
-from splitsermon.mp3 import export_mp3
+from splitservice.edits import Track
+from splitservice.mp3 import export_mp3
 
 
 def safe_name(text: str) -> str:

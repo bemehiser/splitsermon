@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from splitsermon.wav import WavWriter
+from splitservice.wav import WavWriter
 
 BLOCKSIZE = 1024  # frames per audio callback; also the frames covered by one waveform peak
 RECORDING_PREFIX = "recording_"

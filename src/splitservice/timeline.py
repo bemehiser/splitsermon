@@ -5,8 +5,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from splitsermon.edits import Track
-from splitsermon.peaks import PEAKS_PER_SECOND
+from splitservice.edits import Track
+from splitservice.peaks import PEAKS_PER_SECOND
 
 
 RULER_HEIGHT = 22

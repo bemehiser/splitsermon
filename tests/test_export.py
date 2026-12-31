@@ -2,11 +2,11 @@ import numpy as np
 import pytest
 from mutagen.id3 import ID3
 
-from splitsermon.edits import Track
-from splitsermon.export import export_tracks, safe_name
-from splitsermon.mp3 import export_mp3
-from splitsermon.peaks import compute_peaks
-from splitsermon.wav import WavWriter
+from splitservice.edits import Track
+from splitservice.export import export_tracks, safe_name
+from splitservice.mp3 import export_mp3
+from splitservice.peaks import compute_peaks
+from splitservice.wav import WavWriter
 
 RATE = 16000
 
@@ -21,7 +21,7 @@ def make_levels(path, levels):
 
 
 def loudness(peaks, start, end):
-    from splitsermon.peaks import PEAKS_PER_SECOND
+    from splitservice.peaks import PEAKS_PER_SECOND
 
     return int(np.abs(peaks[int(start * PEAKS_PER_SECOND):int(end * PEAKS_PER_SECOND)]).max())
 

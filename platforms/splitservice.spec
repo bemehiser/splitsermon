@@ -1,8 +1,8 @@
 # PyInstaller spec for every platform. Build from the repository root:
 #
-#     pyinstaller --noconfirm platforms/splitsermon.spec
+#     pyinstaller --noconfirm platforms/splitservice.spec
 #
-# The result is a folder (dist/<name>/) on Linux and Windows and an app (dist/SplitSermon.app) on macOS.
+# The result is a folder (dist/<name>/) on Linux and Windows and an app (dist/SplitService.app) on macOS.
 # The platforms/<os>/ scripts turn that into the installers.
 import re
 import subprocess
@@ -13,10 +13,10 @@ import imageio_ffmpeg
 
 ROOT = Path(SPECPATH).parent  # noqa: F821  (SPECPATH is provided by PyInstaller)
 sys.path.insert(0, str(ROOT / "src"))
-from splitsermon import __version__  # noqa: E402
+from splitservice import __version__  # noqa: E402
 
-NAME = "splitsermon" if sys.platform.startswith("linux") else "SplitSermon"
-ICONS = {"darwin": ROOT / "platforms/macos/splitsermon.icns", "win32": ROOT / "platforms/windows/splitsermon.ico"}
+NAME = "splitservice" if sys.platform.startswith("linux") else "SplitService"
+ICONS = {"darwin": ROOT / "platforms/macos/splitservice.icns", "win32": ROOT / "platforms/windows/splitservice.ico"}
 icon = str(ICONS[sys.platform]) if sys.platform in ICONS else None
 
 binaries = [
@@ -57,16 +57,16 @@ coll = COLLECT(exe, a.binaries, a.datas, name=NAME)  # noqa: F821
 if sys.platform == "darwin":
     app = BUNDLE(  # noqa: F821
         coll,
-        name="SplitSermon.app",
+        name="SplitService.app",
         icon=icon,
-        bundle_identifier="org.splitsermon.SplitSermon",
+        bundle_identifier="org.splitservice.SplitService",
         version=__version__,
         info_plist={
-            "CFBundleDisplayName": "SplitSermon",
+            "CFBundleDisplayName": "SplitService",
             "CFBundleShortVersionString": __version__,
             "LSApplicationCategoryType": "public.app-category.music",
             "NSHighResolutionCapable": True,
             # macOS shows this when the app first asks to use the microphone.
-            "NSMicrophoneUsageDescription": "SplitSermon records the church service from your microphone or mixer.",
+            "NSMicrophoneUsageDescription": "SplitService records the church service from your microphone or mixer.",
         },
     )

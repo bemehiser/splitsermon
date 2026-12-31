@@ -1,6 +1,6 @@
 import json
 
-from splitsermon.config import CONFIG_VERSION, DEFAULTS, Config
+from splitservice.config import CONFIG_VERSION, DEFAULTS, Config
 
 
 def test_new_config_is_written_with_defaults(tmp_path):

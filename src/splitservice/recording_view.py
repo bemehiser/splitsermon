@@ -16,12 +16,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.project import Project
-from splitsermon.recorder import BLOCKSIZE, Recorder, default_input_settings, recording_filename
-from splitsermon.recordings import SOURCE_FILENAME, finish_recording
-from splitsermon.schedule import Schedule
-from splitsermon.schedule_panel import SchedulePanel
-from splitsermon.widgets import make_revert_button
+from splitservice.project import Project
+from splitservice.recorder import BLOCKSIZE, Recorder, default_input_settings, recording_filename
+from splitservice.recordings import SOURCE_FILENAME, finish_recording
+from splitservice.schedule import Schedule
+from splitservice.schedule_panel import SchedulePanel
+from splitservice.widgets import make_revert_button
 
 
 BITRATES_KBPS = {

@@ -1,11 +1,11 @@
 import numpy as np
 from fakes import FakePlayer, FakeStream
 
-from splitsermon.app import MainWindow
-from splitsermon.project import Project
-from splitsermon.recorder import BLOCKSIZE
-from splitsermon.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME
-from splitsermon.recovery_dialog import RECOVER, RecoveryDialog
+from splitservice.app import MainWindow
+from splitservice.project import Project
+from splitservice.recorder import BLOCKSIZE
+from splitservice.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME
+from splitservice.recovery_dialog import RECOVER, RecoveryDialog
 
 
 def make_window(qtbot, tmp_path, input_channels=2):

@@ -4,8 +4,8 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
-from splitsermon.peaks import PEAKS_PER_SECOND
-from splitsermon.timeline import MIN_SPAN_SECONDS, TimelineWidget
+from splitservice.peaks import PEAKS_PER_SECOND
+from splitservice.timeline import MIN_SPAN_SECONDS, TimelineWidget
 
 
 def make_timeline(qtbot, seconds=100, width=1000, level=8000):

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.schedule import Schedule
+from splitservice.schedule import Schedule
 
 DATETIME_FORMAT = "yyyy-MM-dd HH:mm"
 DEFAULT_START_DELAY = timedelta(minutes=5)

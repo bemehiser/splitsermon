@@ -1,3 +1,3 @@
-from splitsermon.app import main
+from splitservice.app import main
 
 raise SystemExit(main())

@@ -1,6 +1,6 @@
-# SplitSermon User Guide
+# SplitService User Guide
 
-SplitSermon lets you record an entire church service to disk, visually split the recording into individual tracks, cut out unwanted sections (such as silences or audio glitches), fill in track metadata, and export each track as an MP3 file.
+SplitService lets you record an entire church service to disk, visually split the recording into individual tracks, cut out unwanted sections (such as silences or audio glitches), fill in track metadata, and export each track as an MP3 file.
 
 ---
 
@@ -8,31 +8,31 @@ SplitSermon lets you record an entire church service to disk, visually split the
 
 ### First-run OS security warnings
 
-Pre-built installers are not code-signed or notarized, so your operating system may warn you the first time you open SplitSermon:
+Pre-built installers are not code-signed or notarized, so your operating system may warn you the first time you open SplitService:
 
-- **macOS:** Right-click (or Control-click) **SplitSermon.app** and choose **Open**, then confirm **Open** in the dialog.
+- **macOS:** Right-click (or Control-click) **SplitService.app** and choose **Open**, then confirm **Open** in the dialog.
 - **Windows:** In the Windows SmartScreen prompt, choose **More info** > **Run anyway**.
-- **Linux:** Install via the `.deb` or `.rpm` package, or mark the `.AppImage` executable (`chmod +x SplitSermon-*.AppImage`) and run it.
+- **Linux:** Install via the `.deb` or `.rpm` package, or mark the `.AppImage` executable (`chmod +x SplitService-*.AppImage`) and run it.
 
 ### Microphone access (macOS)
 
-The first time you start a recording on macOS, the system asks whether SplitSermon (or the terminal/IDE you launched it from) may use the microphone. Choose **Allow**.
+The first time you start a recording on macOS, the system asks whether SplitService (or the terminal/IDE you launched it from) may use the microphone. Choose **Allow**.
 
-If you previously chose **Don't Allow**, or if recordings capture only silence, open **System Settings > Privacy & Security > Microphone**, enable the app, and restart SplitSermon.
+If you previously chose **Don't Allow**, or if recordings capture only silence, open **System Settings > Privacy & Security > Microphone**, enable the app, and restart SplitService.
 
 ---
 
 ## 2. Projects and Folders
 
-SplitSermon organizes your work into **projects**. A project is simply a folder on your computer that contains a `config.json` file and subfolders for recordings, exports, and temporary files.
+SplitService organizes your work into **projects**. A project is simply a folder on your computer that contains a `config.json` file and subfolders for recordings, exports, and temporary files.
 
-By default, SplitSermon opens `~/SplitSermon` (a `SplitSermon` folder in your home directory) and remembers the last project you had open.
+By default, SplitService opens `~/SplitService` (a `SplitService` folder in your home directory) and remembers the last project you had open.
 
 The **Project** panel on the right side of the window shows all active paths:
 
 | Field | Default | Purpose |
 | --- | --- | --- |
-| **Project folder** | `~/SplitSermon` | Root folder for the current project. Click **Open...** to switch to or create another project folder. |
+| **Project folder** | `~/SplitService` | Root folder for the current project. Click **Open...** to switch to or create another project folder. |
 | **Configuration** | `<project>/config.json` | Read-only path to the project's settings file. You can copy this file to another computer to reuse the same settings. |
 | **Recordings folder** | `<project>/recordings` | Stores full-service recordings (`service_YYYYMMDD_HHMMSS/source.wav` and `full_service.mp3`). |
 | **Exports folder** | `<project>/exports` | Stores the individual split MP3 tracks inside an album subfolder. |
@@ -46,7 +46,7 @@ The **Project** panel on the right side of the window shows all active paths:
 
 ## 3. Recording a Service
 
-When SplitSermon opens, it starts in **Recording** mode.
+When SplitService opens, it starts in **Recording** mode.
 
 ### Audio settings
 
@@ -65,7 +65,7 @@ Before you start recording, you can adjust the project's recording settings on t
    - Audio is written continuously to `temp/recording_YYYYMMDD_HHMMSS.wav`.
 2. Click **Pause** at any time to skip incoming audio without ending the recording. Click **Resume** to continue recording into the same file.
 3. Click **Stop** when the service ends.
-   - SplitSermon finalizes the WAV file, moves it to `<recordings>/service_YYYYMMDD_HHMMSS/source.wav`, exports `<recordings>/service_YYYYMMDD_HHMMSS/full_service.mp3`, and automatically opens `source.wav` in the **Editor** view.
+   - SplitService finalizes the WAV file, moves it to `<recordings>/service_YYYYMMDD_HHMMSS/source.wav`, exports `<recordings>/service_YYYYMMDD_HHMMSS/full_service.mp3`, and automatically opens `source.wav` in the **Editor** view.
 
 ### Scheduling a recording
 
@@ -79,14 +79,14 @@ You can schedule a one-off recording to start automatically at a future date and
    - **Stop at** — stops automatically at a specific date and time.
 4. Click **Set schedule**. A countdown appears below the controls.
    - Click **Cancel schedule** (or toggle **Schedule start** off) to disarm the schedule before it begins.
-   - If you are editing a file when the scheduled start time arrives, SplitSermon automatically switches back to Recording mode and starts recording.
+   - If you are editing a file when the scheduled start time arrives, SplitService automatically switches back to Recording mode and starts recording.
    - Once a scheduled recording with an automatic stop is running, a **Keep recording** button appears next to the stop countdown. Click **Keep recording** if the service runs long and you want to stop it manually instead.
 
 ### Crash recovery
 
-While recording, SplitSermon updates the WAV file header roughly once per second. If the application or computer stops unexpectedly, the unfinished recording remains in the project's **Temporary recordings folder**.
+While recording, SplitService updates the WAV file header roughly once per second. If the application or computer stops unexpectedly, the unfinished recording remains in the project's **Temporary recordings folder**.
 
-The next time you start SplitSermon or open that project, an **Unfinished recordings** dialog lists any leftover files and offers three choices:
+The next time you start SplitService or open that project, an **Unfinished recordings** dialog lists any leftover files and offers three choices:
 
 - **Recover selected** — repairs the WAV headers, moves the selected recordings into service folders, and exports their `full_service.mp3` files.
 - **Delete selected** — permanently deletes the selected temporary files.
@@ -96,7 +96,7 @@ The next time you start SplitSermon or open that project, an **Unfinished record
 
 ## 4. Opening an Existing Audio File
 
-You do not have to record inside SplitSermon to split a file:
+You do not have to record inside SplitService to split a file:
 
 - Click **Open audio file...** and select any `.mp3` or `.wav` file (the file picker opens in the project's Recordings folder by default).
 - If you previously edited a file during the current session and returned to Recording mode, click **Edit recording** to jump straight back to that file with its saved edits.
@@ -177,8 +177,8 @@ Click the **Reset** button (`↺`) next to any field to revert it to its default
 
 ### Exporting tracks
 
-1. Click **Export tracks** (or **Save and exit** in the bottom-right corner to export and then close SplitSermon).
-2. SplitSermon writes each track as a mono MP3 file into `<exports_dir>/<album>/` named:
+1. Click **Export tracks** (or **Save and exit** in the bottom-right corner to export and then close SplitService).
+2. SplitService writes each track as a mono MP3 file into `<exports_dir>/<album>/` named:
    - `01_<title>.mp3`
    - `02_<title>.mp3`
    - `03_<title>.mp3` (and so on)
@@ -186,4 +186,4 @@ Click the **Reset** button (`↺`) next to any field to revert it to its default
 
 ### Automatic cleanup of exported services
 
-Once a service's tracks have been exported without subsequent edits, closing the project or quitting SplitSermon automatically deletes that service's large raw `source.wav` and temporary `edits.json` file to save disk space, while keeping `full_service.mp3` and your exported track MP3s. Services that have not been exported (or were edited after their last export) keep their `source.wav` and `edits.json`.
+Once a service's tracks have been exported without subsequent edits, closing the project or quitting SplitService automatically deletes that service's large raw `source.wav` and temporary `edits.json` file to save disk space, while keeping `full_service.mp3` and your exported track MP3s. Services that have not been exported (or were edited after their last export) keep their `source.wav` and `edits.json`.

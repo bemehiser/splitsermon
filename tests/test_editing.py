@@ -7,8 +7,8 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
-from splitsermon.editor_view import EditorView
-from splitsermon.wav import WavWriter
+from splitservice.editor_view import EditorView
+from splitservice.wav import WavWriter
 
 
 def make_editor(qtbot, tmp_path, seconds=60, name="service.wav"):

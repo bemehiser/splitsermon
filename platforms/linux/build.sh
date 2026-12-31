@@ -12,9 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-uv run --extra build pyinstaller --noconfirm platforms/splitsermon.spec
+uv run --extra build pyinstaller --noconfirm platforms/splitservice.spec
 
-version=$(uv run python -c "import splitsermon; print(splitsermon.__version__)")
+version=$(uv run python -c "import splitservice; print(splitservice.__version__)")
 arch=$(uname -m)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -23,9 +23,9 @@ trap 'rm -rf "$work"' EXIT
 if command -v fpm > /dev/null; then
     root="$work/root"
     mkdir -p "$root/opt" "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons"
-    cp -R dist/splitsermon "$root/opt/splitsermon"
-    ln -s /opt/splitsermon/splitsermon "$root/usr/bin/splitsermon"
-    install -m 644 platforms/linux/splitsermon.desktop "$root/usr/share/applications/"
+    cp -R dist/splitservice "$root/opt/splitservice"
+    ln -s /opt/splitservice/splitservice "$root/usr/bin/splitservice"
+    install -m 644 platforms/linux/splitservice.desktop "$root/usr/share/applications/"
     cp -R platforms/linux/icons/hicolor "$root/usr/share/icons/hicolor"
     for type in deb rpm; do
         if [ "$type" = deb ]; then
@@ -33,7 +33,7 @@ if command -v fpm > /dev/null; then
         else
             depends=(--depends alsa-lib --depends xcb-util-cursor)
         fi
-        fpm -s dir -t "$type" -n splitsermon -v "$version" \
+        fpm -s dir -t "$type" -n splitservice -v "$version" \
             --license GPL-3.0-or-later \
             --description "Record a church service and split it into separate tracks." \
             "${depends[@]}" -p dist/ -C "$root" .
@@ -44,15 +44,15 @@ fi
 
 # AppImage: one file that runs without installing.
 if command -v appimagetool > /dev/null; then
-    appdir="$work/SplitSermon.AppDir"
+    appdir="$work/SplitService.AppDir"
     mkdir -p "$appdir/usr"
-    cp -R dist/splitsermon "$appdir/usr/splitsermon"
-    printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/splitsermon/splitsermon" "$@"\n' > "$appdir/AppRun"
+    cp -R dist/splitservice "$appdir/usr/splitservice"
+    printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/splitservice/splitservice" "$@"\n' > "$appdir/AppRun"
     chmod +x "$appdir/AppRun"
-    cp platforms/linux/splitsermon.desktop "$appdir/"
-    cp platforms/linux/icons/hicolor/256x256/apps/splitsermon.png "$appdir/"
-    ln -s splitsermon.png "$appdir/.DirIcon"
-    ARCH="$arch" appimagetool "$appdir" "dist/SplitSermon-${version}-linux-${arch}.AppImage"
+    cp platforms/linux/splitservice.desktop "$appdir/"
+    cp platforms/linux/icons/hicolor/256x256/apps/splitservice.png "$appdir/"
+    ln -s splitservice.png "$appdir/.DirIcon"
+    ARCH="$arch" appimagetool "$appdir" "dist/SplitService-${version}-linux-${arch}.AppImage"
 else
     echo "appimagetool not found: skipped the AppImage"
 fi

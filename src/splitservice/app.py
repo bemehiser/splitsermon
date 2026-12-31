@@ -13,18 +13,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.editor_view import EditorView
-from splitsermon.edits import clean_up_exported
-from splitsermon.icon import app_icon, splash_pixmap
-from splitsermon.paths_panel import PathsPanel
-from splitsermon.project import Project
-from splitsermon.recording_view import RecordingView
-from splitsermon.recordings import find_unfinished
-from splitsermon.recovery_dialog import DELETE, RECOVER, RecoveryDialog
-from splitsermon.user_settings import load_last_project, save_last_project
+from splitservice.editor_view import EditorView
+from splitservice.edits import clean_up_exported
+from splitservice.icon import app_icon, splash_pixmap
+from splitservice.paths_panel import PathsPanel
+from splitservice.project import Project
+from splitservice.recording_view import RecordingView
+from splitservice.recordings import find_unfinished
+from splitservice.recovery_dialog import DELETE, RECOVER, RecoveryDialog
+from splitservice.user_settings import load_last_project, save_last_project
 
-APP_NAME = "SplitSermon"
-DESKTOP_FILE_NAME = "splitsermon"  # matches platforms/linux/splitsermon.desktop
+APP_NAME = "SplitService"
+DESKTOP_FILE_NAME = "splitservice"  # matches platforms/linux/splitservice.desktop
 SPLASH_MS = 1000  # the splash screen stays at least this long
 RECORDING = "recording"
 EDITING = "editing"

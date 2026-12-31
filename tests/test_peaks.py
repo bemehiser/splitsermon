@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from splitsermon.mp3 import export_mp3
-from splitsermon.peaks import PEAKS_PER_SECOND, compute_peaks
-from splitsermon.wav import WavWriter
+from splitservice.mp3 import export_mp3
+from splitservice.peaks import PEAKS_PER_SECOND, compute_peaks
+from splitservice.wav import WavWriter
 
 
 def write_wav(path, seconds_pattern, samplerate=16000, channels=1):

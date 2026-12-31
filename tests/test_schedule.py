@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from splitsermon.schedule import Schedule
+from splitservice.schedule import Schedule
 
 NOW = datetime(2026, 12, 30, 9, 0)
 

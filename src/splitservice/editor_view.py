@@ -19,14 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.config import DEFAULTS, Config
-from splitsermon.edits import EditError, EditSession, Track, edits_path_for
-from splitsermon.export import export_tracks, safe_name
-from splitsermon.metadata import default_metadata, effective_metadata, service_datetime
-from splitsermon.peaks import compute_peaks
-from splitsermon.player import QtPlayer
-from splitsermon.timeline import TimelineWidget, format_time
-from splitsermon.widgets import make_revert_button
+from splitservice.config import DEFAULTS, Config
+from splitservice.edits import EditError, EditSession, Track, edits_path_for
+from splitservice.export import export_tracks, safe_name
+from splitservice.metadata import default_metadata, effective_metadata, service_datetime
+from splitservice.peaks import compute_peaks
+from splitservice.player import QtPlayer
+from splitservice.timeline import TimelineWidget, format_time
+from splitservice.widgets import make_revert_button
 
 END_OF_AUDIO_TOLERANCE = 0.05  # seconds
 NUDGE_FRACTION = 0.01  # arrow keys move the playhead by this fraction of the visible span

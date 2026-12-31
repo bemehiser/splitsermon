@@ -1,8 +1,8 @@
 from datetime import datetime
 
-from splitsermon.config import DEFAULTS
-from splitsermon.edits import EditSession
-from splitsermon.metadata import default_metadata, effective_metadata, service_datetime
+from splitservice.config import DEFAULTS
+from splitservice.edits import EditSession
+from splitservice.metadata import default_metadata, effective_metadata, service_datetime
 
 WHEN = datetime(2026, 12, 30, 15, 14, 42)
 TITLES = DEFAULTS["metadata_titles"]

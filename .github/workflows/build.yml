@@ -57,7 +57,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: splitsermon-${{ matrix.artifact }}
+          name: splitservice-${{ matrix.artifact }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 

@@ -1,10 +1,10 @@
-"""Generate the icon files for every platform from the drawing in splitsermon.icon.
+"""Generate the icon files for every platform from the drawing in splitservice.icon.
 
 Run it from the repository root after changing the drawing:
 
     python tools/make_icons.py
 
-It writes icon/splitsermon.svg, icon/splitsermon.png (the 1024 pixel master), the Linux icon theme PNGs
+It writes icon/splitservice.svg, icon/splitservice.png (the 1024 pixel master), the Linux icon theme PNGs
 and SVG, the macOS .icns and the Windows .ico. The .icns and .ico files are built here from PNG images,
 so no other tools are needed.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QGuiApplication
 
-from splitsermon.icon import icon_svg, render_icon
+from splitservice.icon import icon_svg, render_icon
 
 LINUX_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
@@ -64,13 +64,13 @@ def generate(root: Path) -> list[Path]:
 
     svg = icon_svg().encode()
     hicolor = root / "platforms" / "linux" / "icons" / "hicolor"
-    write(root / "icon" / "splitsermon.svg", svg)
-    write(root / "icon" / "splitsermon.png", png_bytes(1024))
-    write(hicolor / "scalable" / "apps" / "splitsermon.svg", svg)
+    write(root / "icon" / "splitservice.svg", svg)
+    write(root / "icon" / "splitservice.png", png_bytes(1024))
+    write(hicolor / "scalable" / "apps" / "splitservice.svg", svg)
     for size in LINUX_SIZES:
-        write(hicolor / f"{size}x{size}" / "apps" / "splitsermon.png", png_bytes(size))
-    write(root / "platforms" / "macos" / "splitsermon.icns", icns_bytes())
-    write(root / "platforms" / "windows" / "splitsermon.ico", ico_bytes())
+        write(hicolor / f"{size}x{size}" / "apps" / "splitservice.png", png_bytes(size))
+    write(root / "platforms" / "macos" / "splitservice.icns", icns_bytes())
+    write(root / "platforms" / "windows" / "splitservice.ico", ico_bytes())
     return written
 
 

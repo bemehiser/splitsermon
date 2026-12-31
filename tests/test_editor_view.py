@@ -5,11 +5,11 @@ import pytest
 from fakes import FakePlayer
 from PySide6.QtCore import QPoint, Qt
 
-from splitsermon.app import MainWindow
-from splitsermon.editor_view import EditorView
-from splitsermon.mp3 import export_mp3
-from splitsermon.project import Project
-from splitsermon.wav import WavWriter
+from splitservice.app import MainWindow
+from splitservice.editor_view import EditorView
+from splitservice.mp3 import export_mp3
+from splitservice.project import Project
+from splitservice.wav import WavWriter
 
 
 def make_wav(path, seconds=10, samplerate=16000):
@@ -572,7 +572,7 @@ def make_service(project, name, exported):
     service.mkdir(parents=True)
     make_wav(service / "source.wav", 3)
     (service / "full_service.mp3").write_bytes(b"mp3")
-    from splitsermon.edits import EditSession
+    from splitservice.edits import EditSession
 
     session = EditSession(3.0, service / "edits.json")
     session.track_start(0.5)

@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from PySide6.QtGui import QGuiApplication, QImage
 
-from splitsermon.app import DESKTOP_FILE_NAME
-from splitsermon.icon import SIZES, SPLASH_INCHES, app_icon, icon_svg, render_icon, splash_pixmap
+from splitservice.app import DESKTOP_FILE_NAME
+from splitservice.icon import SIZES, SPLASH_INCHES, app_icon, icon_svg, render_icon, splash_pixmap
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,11 +56,11 @@ def test_the_icon_renders_to_svg():
 
 def test_generated_files_are_valid(make_icons, qapp, tmp_path):
     written = make_icons.generate(tmp_path)
-    assert QImage(str(tmp_path / "icon" / "splitsermon.png")).width() == 1024
-    assert (tmp_path / "icon" / "splitsermon.svg").stat().st_size > 0
-    assert (tmp_path / "platforms" / "linux" / "icons" / "hicolor" / "scalable" / "apps" / "splitsermon.svg").stat().st_size > 0
+    assert QImage(str(tmp_path / "icon" / "splitservice.png")).width() == 1024
+    assert (tmp_path / "icon" / "splitservice.svg").stat().st_size > 0
+    assert (tmp_path / "platforms" / "linux" / "icons" / "hicolor" / "scalable" / "apps" / "splitservice.svg").stat().st_size > 0
     for size in make_icons.LINUX_SIZES:
-        path = tmp_path / "platforms" / "linux" / "icons" / "hicolor" / f"{size}x{size}" / "apps" / "splitsermon.png"
+        path = tmp_path / "platforms" / "linux" / "icons" / "hicolor" / f"{size}x{size}" / "apps" / "splitservice.png"
         assert QImage(str(path)).width() == size
     assert len(written) == 2 + len(make_icons.LINUX_SIZES) + 1 + 2
 
@@ -89,13 +89,13 @@ def test_the_macos_icon_has_consistent_chunks(make_icons, qapp):
 
 
 def test_the_committed_icon_files_exist():
-    assert (ROOT / "icon" / "splitsermon.png").stat().st_size > 0
-    assert (ROOT / "icon" / "splitsermon.svg").stat().st_size > 0
-    assert (ROOT / "platforms" / "windows" / "splitsermon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
-    assert (ROOT / "platforms" / "macos" / "splitsermon.icns").read_bytes()[:4] == b"icns"
-    assert (ROOT / "platforms" / "linux" / "icons" / "hicolor" / "scalable" / "apps" / "splitsermon.svg").stat().st_size > 0
+    assert (ROOT / "icon" / "splitservice.png").stat().st_size > 0
+    assert (ROOT / "icon" / "splitservice.svg").stat().st_size > 0
+    assert (ROOT / "platforms" / "windows" / "splitservice.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+    assert (ROOT / "platforms" / "macos" / "splitservice.icns").read_bytes()[:4] == b"icns"
+    assert (ROOT / "platforms" / "linux" / "icons" / "hicolor" / "scalable" / "apps" / "splitservice.svg").stat().st_size > 0
     for size in (16, 32, 48, 128, 256, 512):
-        assert (ROOT / "platforms" / "linux" / "icons" / "hicolor" / f"{size}x{size}" / "apps" / "splitsermon.png").exists()
+        assert (ROOT / "platforms" / "linux" / "icons" / "hicolor" / f"{size}x{size}" / "apps" / "splitservice.png").exists()
 
 
 def test_the_linux_launcher_matches_the_application():
@@ -103,6 +103,6 @@ def test_the_linux_launcher_matches_the_application():
     entries = dict(line.split("=", 1) for line in desktop.read_text().splitlines() if "=" in line)
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["gui-scripts"]
     assert entries["Exec"] in scripts
-    assert entries["Icon"] == "splitsermon"
+    assert entries["Icon"] == "splitservice"
     assert entries["StartupWMClass"] == DESKTOP_FILE_NAME
     assert entries["Terminal"] == "false" and entries["Type"] == "Application"

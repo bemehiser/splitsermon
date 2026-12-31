@@ -10,16 +10,16 @@ from pathlib import Path
 
 import pytest
 
-import splitsermon
+import splitservice
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORMS = ROOT / "platforms"
-SPEC = PLATFORMS / "splitsermon.spec"
+SPEC = PLATFORMS / "splitservice.spec"
 
 
 def test_the_version_is_the_same_in_the_package_and_in_pyproject():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert project["version"] == splitsermon.__version__
+    assert project["version"] == splitservice.__version__
 
 
 def test_the_spec_is_valid_python_and_every_file_it_names_exists():
@@ -33,12 +33,12 @@ def test_the_spec_is_valid_python_and_every_file_it_names_exists():
 
 
 def test_the_windows_installer_matches_the_other_files():
-    text = (PLATFORMS / "windows" / "splitsermon.iss").read_text()
+    text = (PLATFORMS / "windows" / "splitservice.iss").read_text()
     app_id = re.search(r"AppId=\{\{([0-9A-F-]+)\}", text).group(1)
     assert str(uuid.UUID(app_id)).upper() == app_id  # a real GUID, kept the same for every version
     for name in re.findall(r"^(?:SetupIconFile|LicenseFile)=(.+)$", text, re.M):
         assert (PLATFORMS / "windows" / name.replace("\\", "/")).exists(), name
-    assert "SplitSermon.exe" in text  # the name the spec gives the program on Windows
+    assert "SplitService.exe" in text  # the name the spec gives the program on Windows
 
 
 # Not on Windows: it has no executable bit, and the bash there can be the WSL launcher, not a real shell.
@@ -59,7 +59,7 @@ def test_the_linux_runtime_hook_points_portaudio_at_the_bundled_copy(tmp_path, m
     monkeypatch.setattr(ctypes.util, "find_library", original)  # puts the original back after the test
     runpy.run_path(str(hook))
     assert ctypes.util.find_library("portaudio") == str(bundled)
-    assert ctypes.util.find_library("splitsermon-no-such-library") is None  # anything else is looked up as usual
+    assert ctypes.util.find_library("splitservice-no-such-library") is None  # anything else is looked up as usual
 
     bundled.unlink()  # without the bundled copy, the normal lookup is used
     monkeypatch.setattr(ctypes.util, "find_library", original)

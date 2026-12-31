@@ -7,16 +7,16 @@
 ; The AppId stays the same for every version, so a newer installer updates the installed app in place.
 ; Projects and recordings live in the user's own folders, never in the install folder, so they survive updates and uninstalling.
 AppId={{981F8F1F-4C63-4311-8FE9-3DE59273BB40}
-AppName=SplitSermon
+AppName=SplitService
 AppVersion={#AppVersion}
-AppPublisher=SplitSermon
-DefaultDirName={autopf}\SplitSermon
-DefaultGroupName=SplitSermon
+AppPublisher=SplitService
+DefaultDirName={autopf}\SplitService
+DefaultGroupName=SplitService
 LicenseFile=..\..\LICENSE
-SetupIconFile=splitsermon.ico
-UninstallDisplayIcon={app}\SplitSermon.exe
+SetupIconFile=splitservice.ico
+UninstallDisplayIcon={app}\SplitService.exe
 OutputDir=..\..\dist
-OutputBaseFilename=SplitSermon-{#AppVersion}-windows-setup
+OutputBaseFilename=SplitService-{#AppVersion}-windows-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,11 +28,11 @@ PrivilegesRequiredOverridesAllowed=dialog
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\SplitSermon\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\..\dist\SplitService\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\SplitSermon"; Filename: "{app}\SplitSermon.exe"
-Name: "{autodesktop}\SplitSermon"; Filename: "{app}\SplitSermon.exe"; Tasks: desktopicon
+Name: "{group}\SplitService"; Filename: "{app}\SplitService.exe"
+Name: "{autodesktop}\SplitService"; Filename: "{app}\SplitService.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\SplitSermon.exe"; Description: "Start SplitSermon"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SplitService.exe"; Description: "Start SplitService"; Flags: nowait postinstall skipifsilent

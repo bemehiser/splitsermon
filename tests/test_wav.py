@@ -2,7 +2,7 @@ import wave
 
 import numpy as np
 
-from splitsermon.wav import HEADER_SIZE, WavWriter, repair_wav_header
+from splitservice.wav import HEADER_SIZE, WavWriter, repair_wav_header
 
 
 def tone(frames, channels=1):

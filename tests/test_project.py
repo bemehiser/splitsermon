@@ -1,5 +1,5 @@
-from splitsermon.project import Project
-from splitsermon.user_settings import load_last_project, save_last_project
+from splitservice.project import Project
+from splitservice.user_settings import load_last_project, save_last_project
 
 
 def test_project_creates_its_own_config(tmp_path):

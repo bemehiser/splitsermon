@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from splitsermon.project import Project
-from splitsermon.widgets import make_revert_button
+from splitservice.project import Project
+from splitservice.widgets import make_revert_button
 
 CONFIG_TOOLTIP = (
     "The configuration is stored at this path. "

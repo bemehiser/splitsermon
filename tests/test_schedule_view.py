@@ -4,9 +4,9 @@ import numpy as np
 from fakes import FakePlayer, FakeStream
 from PySide6.QtCore import QTime
 
-from splitsermon.app import MainWindow
-from splitsermon.project import Project
-from splitsermon.schedule_panel import to_qdatetime
+from splitservice.app import MainWindow
+from splitservice.project import Project
+from splitservice.schedule_panel import to_qdatetime
 
 START_CLOCK = datetime(2026, 12, 30, 9, 0, 30)
 

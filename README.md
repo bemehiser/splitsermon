@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="icon/splitsermon.png" alt="SplitSermon" width="128">
+  <img src="icon/splitservice.png" alt="SplitService" width="128">
 </p>
 
-# SplitSermon
+# SplitService
 
 Record an entire church service and split it into separate tracks for the sermonette, announcements, sermon and so on.
 
@@ -14,7 +14,7 @@ Record an entire church service and split it into separate tracks for the sermon
 
 ## Build and run on macOS
 
-SplitSermon is a desktop app (PySide6/Qt) that runs from source. There is no separate build step: installing the project into a virtual environment is the build. ffmpeg is bundled through `imageio-ffmpeg`, so you don't need to install it.
+SplitService is a desktop app (PySide6/Qt) that runs from source. There is no separate build step: installing the project into a virtual environment is the build. ffmpeg is bundled through `imageio-ffmpeg`, so you don't need to install it.
 
 1. Install [Homebrew](https://brew.sh) if you don't have it, then install `uv`, which manages Python and the virtual environment:
 
@@ -25,8 +25,8 @@ SplitSermon is a desktop app (PySide6/Qt) that runs from source. There is no sep
 2. Clone the repository and go into it:
 
    ```
-   git clone <repository-url> splitsermon
-   cd splitsermon
+   git clone <repository-url> splitservice
+   cd splitservice
    ```
 
 3. Create the environment and install the project with its dev dependencies. `uv` downloads Python 3.11 to 3.13 if you don't have a suitable version:
@@ -38,10 +38,10 @@ SplitSermon is a desktop app (PySide6/Qt) that runs from source. There is no sep
 4. Run the app:
 
    ```
-   uv run splitsermon
+   uv run splitservice
    ```
 
-   `python -m splitsermon` also works from inside the environment (`source .venv/bin/activate`).
+   `python -m splitservice` also works from inside the environment (`source .venv/bin/activate`).
 
 5. Run the tests (optional):
 
@@ -53,11 +53,11 @@ SplitSermon is a desktop app (PySide6/Qt) that runs from source. There is no sep
 
 ### Microphone access
 
-The first time you record, macOS asks whether the app that launched SplitSermon (Terminal, iTerm, VS Code and so on) may use the microphone. Choose **Allow**. If you chose **Don't Allow**, or recording captures only silence, enable the app under **System Settings > Privacy & Security > Microphone** and restart it.
+The first time you record, macOS asks whether the app that launched SplitService (Terminal, iTerm, VS Code and so on) may use the microphone. Choose **Allow**. If you chose **Don't Allow**, or recording captures only silence, enable the app under **System Settings > Privacy & Security > Microphone** and restart it.
 
 ### The icon
 
-The icon is drawn in code (`src/splitsermon/icon.py`) and is also the splash screen. After changing it, regenerate the files used by the launchers and installers (`.ico`, `.icns`, Linux PNGs) and commit them:
+The icon is drawn in code (`src/splitservice/icon.py`) and is also the splash screen. After changing it, regenerate the files used by the launchers and installers (`.ico`, `.icns`, Linux PNGs) and commit them:
 
 ```
 QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
@@ -69,9 +69,9 @@ Each script bundles the app with PyInstaller (ffmpeg included) and then makes th
 
 | Platform | Command | Result | Also needs |
 | --- | --- | --- | --- |
-| macOS | `platforms/macos/build.sh` | `SplitSermon-<version>-macos-<arch>.dmg` | nothing (uses the built-in `hdiutil`) |
+| macOS | `platforms/macos/build.sh` | `SplitService-<version>-macos-<arch>.dmg` | nothing (uses the built-in `hdiutil`) |
 | Linux | `platforms/linux/build.sh` | `.deb`, `.rpm` and an AppImage | `libportaudio2` (or `portaudio`) to bundle, [`fpm`](https://fpm.readthedocs.io) for `.deb`/`.rpm`, [`appimagetool`](https://github.com/AppImage/appimagetool) for the AppImage. A package whose tool is missing is skipped. |
-| Windows | `platforms\windows\build.ps1` (PowerShell) | `SplitSermon-<version>-windows-setup.exe` | [Inno Setup 6](https://jrsoftware.org/isinfo.php), with `iscc` on the PATH |
+| Windows | `platforms\windows\build.ps1` (PowerShell) | `SplitService-<version>-windows-setup.exe` | [Inno Setup 6](https://jrsoftware.org/isinfo.php), with `iscc` on the PATH |
 
 The macOS build has been run and checked. The Linux and Windows scripts are written but haven't been run yet.
 
@@ -80,11 +80,11 @@ The installers are not signed or notarized, so the operating system warns the fi
 - **macOS:** right-click the app and choose **Open**. The app asks for microphone access the first time you record.
 - **Windows:** in the SmartScreen warning, choose **More info > Run anyway**.
 
-Your projects live in your home folder, not the install folder, so installing a newer version over an older one keeps them. SplitSermon doesn't update itself.
+Your projects live in your home folder, not the install folder, so installing a newer version over an older one keeps them. SplitService doesn't update itself.
 
 ### Where files go
 
-- Recordings are saved in a project folder. The default is `~/SplitSermon`. You can change the folder in the app, and SplitSermon reopens the last one you used.
+- Recordings are saved in a project folder. The default is `~/SplitService`. You can change the folder in the app, and SplitService reopens the last one you used.
 - Recordings in progress are written to the project's temp folder, so the app can offer to recover them after a crash.
 
 ## License

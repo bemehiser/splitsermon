@@ -121,7 +121,7 @@ def test_settings_are_saved_and_can_be_reverted(qtbot, tmp_path):
     assert not view.channels_revert.isEnabled()
 
     view.channels_combo.setCurrentIndex(view.channels_combo.findData("stereo"))
-    view.bitrate_spin.setValue(96)
+    view.bitrate_combo.setCurrentIndex(view.bitrate_combo.findData(96))
     assert config.get("recording_channels") == "stereo"
     assert config.get("mp3_bitrate_kbps") == 96
     assert view.channels_revert.isEnabled() and view.bitrate_revert.isEnabled()
@@ -131,7 +131,25 @@ def test_settings_are_saved_and_can_be_reverted(qtbot, tmp_path):
     assert config.get("recording_channels") == "mono"
     assert view.channels_combo.currentData() == "mono"
     assert config.get("mp3_bitrate_kbps") == 128
-    assert view.bitrate_spin.value() == 128
+    assert view.bitrate_combo.currentData() == 128
+
+
+def test_bitrate_choices_follow_channels(qtbot, tmp_path):
+    window, _ = make_window(qtbot, tmp_path)
+    view = window.recording_view
+    config = window.project.config
+    choices = lambda: [view.bitrate_combo.itemData(i) for i in range(view.bitrate_combo.count())]
+    assert 32 in choices() and 320 not in choices()
+
+    view.bitrate_combo.setCurrentIndex(view.bitrate_combo.findData(32))
+    view.channels_combo.setCurrentIndex(view.channels_combo.findData("stereo"))
+    assert 32 not in choices() and 320 in choices()
+    assert view.bitrate_combo.currentData() == 64  # nearest stereo choice
+    assert config.get("mp3_bitrate_kbps") == 64
+
+    view.channels_combo.setCurrentIndex(view.channels_combo.findData("mono"))
+    assert 320 not in choices()
+    assert view.bitrate_combo.currentData() == 64
 
 
 def test_stereo_setting_records_two_channels(qtbot, tmp_path):

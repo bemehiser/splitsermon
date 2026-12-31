@@ -1,9 +1,16 @@
+<p align="center">
+  <img src="icon/splitsermon.png" alt="SplitSermon" width="128">
+</p>
+
 # SplitSermon
 
 Record an entire church service and split it into separate tracks for the sermonette, announcements, sermon and so on.
 
-- Design spec: [`design.md`](design.md)
-- Implementation plan: [`docs/plan.md`](docs/plan.md)
+## Documentation
+
+- **Using & running the app:** [`User Guide`](docs/user-guide.md)
+- **Developing & building:** [`Developer Guide`](docs/developer-guide.md)
+- **All docs:** [`docs/`](docs/README.md)
 
 ## Build and run on macOS
 

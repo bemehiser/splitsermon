@@ -1,3 +1,0 @@
-- the default project folder should be ~/SplitSermon
-- the track Track start and Track end buttons should be bound to "s" and "e", and the Delete track button should be bound to "d"
-- add a "save and exit" button. We don't need a "don't save" button - users should always save files.

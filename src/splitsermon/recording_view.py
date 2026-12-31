@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -23,6 +22,12 @@ from splitsermon.recordings import SOURCE_FILENAME, finish_recording
 from splitsermon.schedule import Schedule
 from splitsermon.schedule_panel import SchedulePanel
 from splitsermon.widgets import make_revert_button
+
+
+BITRATES_KBPS = {
+    "mono": [32, 48, 64, 80, 96, 112, 128, 160, 192],
+    "stereo": [64, 96, 128, 160, 192, 224, 256, 320],
+}
 
 
 def format_elapsed(seconds: float) -> str:
@@ -109,10 +114,10 @@ class RecordingView(QWidget):
             "Mono blends the left and right channels into one. Exported mp3 files are always mono."
         )
         self.channels_revert = make_revert_button()
-        self.bitrate_spin = QSpinBox()
-        self.bitrate_spin.setRange(32, 320)
-        self.bitrate_spin.setSuffix(" kbps")
-        self.bitrate_spin.setToolTip("Average bitrate of the exported mp3 files.")
+        self.bitrate_combo = QComboBox()
+        self.bitrate_combo.setToolTip(
+            "Average bitrate of the exported mp3 files. The choices depend on the channels setting."
+        )
         self.bitrate_revert = make_revert_button()
 
         self.status_label = QLabel("Ready to record.")
@@ -129,7 +134,7 @@ class RecordingView(QWidget):
         controls.addWidget(self.channels_combo)
         controls.addWidget(self.channels_revert)
         controls.addWidget(QLabel("MP3 bitrate"))
-        controls.addWidget(self.bitrate_spin)
+        controls.addWidget(self.bitrate_combo)
         controls.addWidget(self.bitrate_revert)
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
@@ -150,7 +155,7 @@ class RecordingView(QWidget):
         self.schedule_panel.schedule_requested.connect(self._arm_schedule)
         self.schedule_panel.cancel_requested.connect(self._disarm_schedule)
         self.channels_combo.currentIndexChanged.connect(self._channels_changed)
-        self.bitrate_spin.valueChanged.connect(self._bitrate_changed)
+        self.bitrate_combo.currentIndexChanged.connect(self._bitrate_changed)
         self.channels_revert.clicked.connect(lambda: self._revert("recording_channels"))
         self.bitrate_revert.clicked.connect(lambda: self._revert("mp3_bitrate_kbps"))
 
@@ -176,10 +181,18 @@ class RecordingView(QWidget):
         self.channels_combo.blockSignals(True)
         self.channels_combo.setCurrentIndex(self.channels_combo.findData(config.get("recording_channels")))
         self.channels_combo.blockSignals(False)
-        self.bitrate_spin.blockSignals(True)
-        self.bitrate_spin.setValue(config.get("mp3_bitrate_kbps"))
-        self.bitrate_spin.blockSignals(False)
+        self._fill_bitrates(config.get("recording_channels"), config.get("mp3_bitrate_kbps"))
         self._update_revert_buttons()
+
+    def _fill_bitrates(self, channels: str, wanted_kbps: int) -> None:
+        """List the bitrates for channels and select the one closest to wanted_kbps."""
+        rates = BITRATES_KBPS[channels]
+        self.bitrate_combo.blockSignals(True)
+        self.bitrate_combo.clear()
+        for rate in rates:
+            self.bitrate_combo.addItem(f"{rate} kbps", rate)
+        self.bitrate_combo.setCurrentIndex(self.bitrate_combo.findData(min(rates, key=lambda r: abs(r - wanted_kbps))))
+        self.bitrate_combo.blockSignals(False)
 
     def _update_revert_buttons(self) -> None:
         config = self.project.config
@@ -187,11 +200,14 @@ class RecordingView(QWidget):
         self.bitrate_revert.setEnabled(not config.is_default("mp3_bitrate_kbps"))
 
     def _channels_changed(self) -> None:
-        self.project.config.set("recording_channels", self.channels_combo.currentData())
+        channels = self.channels_combo.currentData()
+        self.project.config.set("recording_channels", channels)
+        self._fill_bitrates(channels, self.project.config.get("mp3_bitrate_kbps"))
+        self.project.config.set("mp3_bitrate_kbps", self.bitrate_combo.currentData())
         self._update_revert_buttons()
 
-    def _bitrate_changed(self, value: int) -> None:
-        self.project.config.set("mp3_bitrate_kbps", value)
+    def _bitrate_changed(self) -> None:
+        self.project.config.set("mp3_bitrate_kbps", self.bitrate_combo.currentData())
         self._update_revert_buttons()
 
     def _revert(self, key: str) -> None:

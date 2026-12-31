@@ -159,6 +159,14 @@ class EditSession:
         del self.tracks[index]
         self.save()
 
+    def replace_tracks(self, tracks: list[Track]) -> None:
+        """Replace every track at once, as a single undo step. Used by auto-edit."""
+        self.begin_change()
+        self.tracks = sorted((t.copy() for t in tracks), key=lambda t: t.start)
+        self.pending_track_start = None
+        self.pending_removal_start = None
+        self.save()
+
     # --- metadata -------------------------------------------------------
     def set_metadata(self, index: int, name: str, value: str | None) -> None:
         """Change one metadata value of a track. None goes back to the default. Not part of undo."""

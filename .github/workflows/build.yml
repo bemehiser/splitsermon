@@ -46,6 +46,9 @@ jobs:
           choco install innosetup -y --no-progress
           "C:\Program Files (x86)\Inno Setup 6" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Download the Auto-edit models
+        run: uv run python tools/fetch_models.py
+
       - name: Build (macOS, Linux)
         if: runner.os != 'Windows'
         run: platforms/${{ matrix.artifact }}/build.sh

@@ -65,3 +65,43 @@ def test_the_linux_runtime_hook_points_portaudio_at_the_bundled_copy(tmp_path, m
     monkeypatch.setattr(ctypes.util, "find_library", original)
     runpy.run_path(str(hook))
     assert ctypes.util.find_library("portaudio") == original("portaudio")
+
+
+def load_fetch_models():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("fetch_models", ROOT / "tools" / "fetch_models.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_model_download_checks_the_checksum_and_keeps_good_files(tmp_path, monkeypatch):
+    import hashlib
+    import urllib.request
+
+    fetch_models = load_fetch_models()
+    content = b"model"
+    monkeypatch.setitem(fetch_models.MODELS, "yamnet.onnx", ("http://example/yamnet.onnx", hashlib.sha256(content).hexdigest()))
+    downloads = []
+    monkeypatch.setattr(urllib.request, "urlretrieve", lambda url, target: downloads.append(url) or Path(target).write_bytes(content))
+    assert fetch_models.fetch("yamnet.onnx", tmp_path).read_bytes() == content
+    fetch_models.fetch("yamnet.onnx", tmp_path)
+    assert len(downloads) == 1  # the second call found the file
+
+
+def test_a_download_with_the_wrong_checksum_is_refused_and_not_kept(tmp_path, monkeypatch):
+    import urllib.request
+
+    fetch_models = load_fetch_models()
+    monkeypatch.setattr(urllib.request, "urlretrieve", lambda url, target: Path(target).write_bytes(b"something else"))
+    with pytest.raises(SystemExit, match="checksum"):
+        fetch_models.fetch("yamnet.onnx", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_spec_bundles_the_models_that_the_code_loads():
+    from splitservice import models
+
+    text = SPEC.read_text()
+    assert 'model_files' in text and models.YAMNET in text and models.SPEAKER in text

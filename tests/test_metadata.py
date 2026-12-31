@@ -17,7 +17,7 @@ def test_default_titles_follow_the_service_order_with_a_date():
         "sermonette_2026_12_30",
         "announcements_2026_12_30",
         "sermon_2026_12_30",
-        "track_4_2026_12_30",
+        "local_announcements_2026_12_30",
         "track_5_2026_12_30",
     ]
 

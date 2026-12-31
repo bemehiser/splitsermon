@@ -16,7 +16,16 @@ DEFAULTS: dict[str, Any] = {
     "recording_channels": "mono",  # "mono" or "stereo"
     "mp3_bitrate_kbps": 128,  # average bitrate of exported mp3 files
     # Default track titles by position; later tracks are named track_<number>. A date is added.
-    "metadata_titles": ["sermonette", "announcements", "sermon"],
+    "metadata_titles": ["sermonette", "announcements", "sermon", "local_announcements"],
+    # Auto-edit: where a track starts after the host has introduced it, and ends after the speaker stops.
+    "auto_edit_start_pad_seconds": 0.5,
+    "auto_edit_end_pad_seconds": 0.5,
+    # Voice stamps: Auto-edit fills in the Artist of a track when its voice is a saved one. The three
+    # samples of a track must all be at least this similar (0 to 1) to the speaker, and this much more
+    # similar than to the next speaker.
+    "speaker_recognition": True,
+    "speaker_match_threshold": 0.6,
+    "speaker_match_margin": 0.1,
 }
 
 

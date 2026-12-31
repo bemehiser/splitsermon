@@ -6,3 +6,10 @@ __pycache__/
 .pytest_cache/
 dist/
 build/
+
+# Large models for Auto-edit; tools/fetch_models.py downloads them.
+src/splitservice/model_files/*.onnx
+src/splitservice/model_files/*.part
+
+# Full service recordings used to tune Auto-edit.
+messages/

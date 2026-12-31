@@ -23,6 +23,11 @@ binaries = [
     # ffmpeg does the mp3 encoding and cutting. imageio_ffmpeg looks for it in this folder.
     (imageio_ffmpeg.get_ffmpeg_exe(), "imageio_ffmpeg/binaries"),
 ]
+# Auto-edit's models are not kept in git. Stop here rather than build an app that cannot use them.
+MODELS = ROOT / "src/splitservice/model_files"
+for model in ("yamnet.onnx", "wespeaker.onnx"):
+    if not (MODELS / model).is_file():
+        raise SystemExit(f"{model} is missing. Run: python tools/fetch_models.py")
 runtime_hooks = []
 if sys.platform.startswith("linux"):
     # sounddevice ships PortAudio on macOS and Windows but uses the system copy on Linux, so bring it along.
@@ -37,7 +42,7 @@ a = Analysis(  # noqa: F821
     [str(ROOT / "platforms/launcher.py")],
     pathex=[str(ROOT / "src")],
     binaries=binaries,
-    datas=[],
+    datas=[(str(MODELS), "splitservice/model_files")],
     hiddenimports=[],
     runtime_hooks=runtime_hooks,
     excludes=["tkinter", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQuick", "PySide6.QtQml"],

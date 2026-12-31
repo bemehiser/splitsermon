@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
@@ -19,13 +19,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from splitservice import autoedit, voices
 from splitservice.config import DEFAULTS, Config
 from splitservice.edits import EditError, EditSession, Track, edits_path_for
 from splitservice.export import export_tracks, safe_name
 from splitservice.metadata import default_metadata, effective_metadata, service_datetime
+from splitservice.models import ModelMissing
 from splitservice.peaks import compute_peaks
 from splitservice.player import QtPlayer
 from splitservice.timeline import TimelineWidget, format_time
+from splitservice.voices_dialog import VoicesDialog
 from splitservice.widgets import make_revert_button
 
 END_OF_AUDIO_TOLERANCE = 0.05  # seconds
@@ -49,6 +52,60 @@ class PeaksWorker(QThread):
             self.failed.emit(self.path, str(exc))
         else:
             self.loaded.emit(self.path, peaks, duration)
+
+
+class AutoEditCancelled(Exception):
+    pass
+
+
+class AutoEditWorker(QThread):
+    """Finds the tracks in a full recording off the UI thread."""
+
+    progress = Signal(float, str)
+    done = Signal(object, object)  # path, AutoEditResult
+    failed = Signal(object, str)  # path, message
+
+    def __init__(
+        self, analyser: Callable, path: Path, start_pad: float, end_pad: float,
+        identify: Callable[[Track], str | None] | None = None,
+    ) -> None:
+        super().__init__()
+        self._analyser = analyser
+        self._identify = identify  # names the saved voice a track has, if any
+        self.path = path
+        self._pads = (start_pad, end_pad)
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        self._cancelled = True
+
+    def _report(self, fraction: float, message: str) -> None:
+        if self._cancelled:
+            raise AutoEditCancelled
+        self.progress.emit(fraction, message)
+
+    def _recognise(self, result) -> None:
+        for index, track in enumerate(result.tracks):
+            self._report(0.97, "Recognising the speakers...")
+            try:
+                name = self._identify(track)
+            except Exception as exc:  # the tracks are still good without the names
+                result.notes.append(f"Speaker recognition did not work. {exc}")
+                return
+            if name:
+                result.artists[index] = name
+
+    def run(self) -> None:
+        try:
+            result = self._analyser(self.path, self._report, start_pad=self._pads[0], end_pad=self._pads[1])
+            if self._identify and result.tracks:
+                self._recognise(result)
+        except AutoEditCancelled:
+            return
+        except Exception as exc:
+            self.failed.emit(self.path, str(exc) or exc.__class__.__name__)
+        else:
+            self.done.emit(self.path, result)
 
 
 class ExportWorker(QThread):
@@ -79,9 +136,18 @@ class EditorView(QWidget):
         player_factory: Callable[[], object] = QtPlayer,
         config: Config | None = None,
         exports_dir: Callable[[], Path] | None = None,
+        analyser: Callable = autoedit.analyse,
+        identifier: Callable = voices.identify,
+        voice_saver: Callable = voices.save_voice,
     ) -> None:
         super().__init__()
         self.config = config  # the project's settings; the built-in defaults are used without it
+        self._analyser = analyser  # finds the tracks of a recording; tests give it a fake
+        self._identifier = identifier  # tells whose voice a track has; tests give it a fake
+        self._voice_saver = voice_saver
+        self._auto_worker: AutoEditWorker | None = None
+        self._auto_editing = False
+        self._doubtful: set[tuple[float, float]] = set()  # tracks auto-edit was unsure about, until they are changed
         self.exports_dir = exports_dir  # where the tracks are exported; exporting is off without it
         self._export_worker: ExportWorker | None = None
         self._export_session: EditSession | None = None
@@ -117,6 +183,16 @@ class EditorView(QWidget):
         self.status_label = QLabel("Open a recording to edit it.")
         self.timeline = TimelineWidget()
 
+        self.auto_edit_button = QPushButton("Auto-edit")
+        self.auto_edit_button.setToolTip(
+            "Find the sermonette, announcements and sermon in the full recording and make them tracks. "
+            "Songs, prayers and introductions are left out. Any tracks you already made are replaced; "
+            "Undo brings them back."
+        )
+        self.identify_button = QPushButton("Identify speaker")
+        self.identify_button.setToolTip(
+            "Fill in the Artist of the track at the playhead when its voice is one you saved with Save voice."
+        )
         self.cut_track_button = QPushButton("Cut track")
         self.cut_track_button.setToolTip(
             "First click: mark where a track begins at the red playhead. Move to where it ends and click again "
@@ -141,8 +217,8 @@ class EditorView(QWidget):
         self.save_exit_button = QPushButton("Save and exit")
         self.save_exit_button.setToolTip("Export the tracks, then close the application.")
         self.edit_buttons = (
-            self.cut_track_button, self.cut_out_button,
-            self.restore_button, self.delete_button, self.undo_button, self.redo_button,
+            self.auto_edit_button, self.cut_track_button, self.cut_out_button,
+            self.restore_button, self.delete_button, self.identify_button, self.undo_button, self.redo_button,
         )
         self.track_list = QListWidget()
         self.track_list.setToolTip("The tracks that will be exported. Click one to jump to its start.")
@@ -169,6 +245,15 @@ class EditorView(QWidget):
             grid.addWidget(revert, row, 2)
             self.metadata_edits[name] = edit
             self.metadata_reverts[name] = revert
+        self.save_voice_button = QPushButton("Save voice")
+        self.save_voice_button.setToolTip(
+            "Remember the voice on this track under the name in the Artist field, so that later tracks "
+            "with the same voice get that Artist."
+        )
+        grid.addWidget(self.save_voice_button, 1, 3)
+        self.manage_voices_button = QPushButton("Manage voices")
+        self.manage_voices_button.setToolTip("See, rename or delete the voices you saved.")
+        grid.addWidget(self.manage_voices_button, len(self.metadata_edits), 1)
         self.scrollbar = QScrollBar(Qt.Horizontal)
         self.scrollbar.setToolTip("Move through the recording.")
 
@@ -228,6 +313,10 @@ class EditorView(QWidget):
         self.zoom_in_button.clicked.connect(self.timeline.zoom_in)
         self.zoom_out_button.clicked.connect(self.timeline.zoom_out)
         self.zoom_fit_button.clicked.connect(self.timeline.zoom_fit)
+        self.auto_edit_button.clicked.connect(self._auto_edit)
+        self.identify_button.clicked.connect(self._identify_speaker)
+        self.save_voice_button.clicked.connect(self._save_voice)
+        self.manage_voices_button.clicked.connect(self._manage_voices)
         self.cut_track_button.clicked.connect(self._cut_track)
         self.cut_out_button.clicked.connect(self._cut_out)
         self.export_button.clicked.connect(self._export)
@@ -282,6 +371,8 @@ class EditorView(QWidget):
     def unload(self) -> None:
         self.wait_for_loading()
         self.wait_for_export()
+        self.cancel_auto_edit()
+        self._doubtful = set()
         self._exporting = False
         self._stop_playback()
         if self._player is not None:
@@ -501,6 +592,155 @@ class EditorView(QWidget):
         self._dragging = False
         self._refresh_edits()
 
+    # --- auto-edit ------------------------------------------------------
+    def cancel_auto_edit(self) -> None:
+        """Stop a running auto-edit and wait for it to end."""
+        if self._auto_worker is not None:
+            self._auto_worker.cancel()
+            self._auto_worker.wait()
+        self._auto_editing = False
+
+    def _set_auto_editing(self, running: bool) -> None:
+        self._auto_editing = running
+        for button in self.edit_buttons:
+            button.setEnabled(not running)
+        for shortcut in self._shortcuts:
+            shortcut.setEnabled(not running)
+        self._update_export_enabled()
+
+    def _auto_edit(self) -> None:
+        if self.session is None or self._auto_editing or self.path is None:
+            return
+        self.cancel_auto_edit()
+        self._auto_worker = AutoEditWorker(
+            self._analyser, self.path,
+            self._setting("auto_edit_start_pad_seconds"), self._setting("auto_edit_end_pad_seconds"),
+            self._recogniser(),
+        )
+        self._auto_worker.progress.connect(self._auto_edit_progress)
+        self._auto_worker.done.connect(self._auto_edit_done)
+        self._auto_worker.failed.connect(self._auto_edit_failed)
+        self.status_label.setText("Analysing audio... 0%")
+        self._set_auto_editing(True)
+        self._auto_worker.start()
+
+    def _auto_edit_progress(self, fraction: float, message: str) -> None:
+        if self._auto_editing:
+            self.status_label.setText(f"Analysing audio... {int(fraction * 100)}%  {message}")
+
+    def _auto_edit_failed(self, path: Path, message: str) -> None:
+        if path != self.path or not self._auto_editing:
+            return
+        self._set_auto_editing(False)
+        self._refresh_edits()
+        self.status_label.setText(f"Auto-edit could not analyse the recording. {message}")
+
+    def _auto_edit_done(self, path: Path, result) -> None:
+        session = self.session
+        if path != self.path or session is None or not self._auto_editing:
+            return
+        self._set_auto_editing(False)
+        if not result.tracks:
+            self._refresh_edits()
+            self.status_label.setText(" ".join(["Auto-edit created no tracks.", *result.notes]))
+            return
+        session.replace_tracks(result.tracks)
+        for index, label in enumerate(result.labels):
+            if label == "local_announcements" and not self.metadata_defaults(index)["title"].startswith(label):
+                session.set_metadata(index, "title", default_metadata(0, self._service_when, [label])["title"])
+        for index, name in result.artists.items():
+            session.set_metadata(index, "artist", name)
+        self._doubtful = {(session.tracks[i].start, session.tracks[i].end) for i in result.doubtful}
+        self._refresh_edits()
+        if session.tracks:
+            self._seek(session.tracks[0].start)
+        count = len(session.tracks)
+        words = "high" if result.confidence >= 0.75 else "medium" if result.confidence >= 0.5 else "low"
+        parts = [f"Matched pattern {result.pattern}. Created {count} track{'s' if count != 1 else ''}. Confidence: {words}."]
+        if result.doubtful:
+            names = ", ".join(f"{i + 1} ({result.labels[i].replace('_', ' ')})" for i in sorted(result.doubtful))
+            parts.append(f"Please check track {names}.")
+        for index, name in sorted(result.artists.items()):
+            parts.append(f"Track {index + 1} sounds like {name}.")
+        parts += [n for n in result.notes]
+        self.status_label.setText(" ".join(parts))
+
+    # --- voices ---------------------------------------------------------
+    def _setting(self, key: str):
+        return self.config.get(key) if self.config else DEFAULTS[key]
+
+    def _voice_database(self) -> voices.VoiceDatabase | None:
+        """The project's saved voices, which live next to config.json."""
+        return voices.VoiceDatabase(self.config.path.with_name(voices.VOICES_FILENAME)) if self.config else None
+
+    def _recogniser(self) -> Callable[[Track], str | None] | None:
+        """What Auto-edit uses to name the voices, or None when that is off or no voice is saved."""
+        database = self._voice_database()
+        if database is None or not self._setting("speaker_recognition") or not database.stamps():
+            return None
+        path, threshold, margin = self.path, self._setting("speaker_match_threshold"), self._setting("speaker_match_margin")
+        return lambda track: self._identifier(path, track, database, threshold, margin)
+
+    def _voice_task(self, message: str, task: Callable[[], object]) -> tuple[bool, object]:
+        """Run a voice job, which takes a few seconds. Returns whether it worked, and its result."""
+        self.status_label.setText(message)
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            return True, task()
+        except (voices.VoiceError, ModelMissing, RuntimeError) as error:
+            self.status_label.setText(str(error))
+            return False, None
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+
+    def _update_voice_buttons(self) -> None:
+        shown = self.session is not None and self._shown_track is not None
+        self.save_voice_button.setEnabled(shown and bool(self.metadata_edits["artist"].text().strip()))
+        self.manage_voices_button.setEnabled(self.config is not None)
+
+    def _save_voice(self) -> None:
+        database = self._voice_database()
+        if self.session is None or self._shown_track is None or database is None:
+            return
+        name = self.metadata_edits["artist"].text().strip()
+        track, path = self.session.tracks[self._shown_track], self.path
+        ok, count = self._voice_task(
+            "Listening to the voice...", lambda: self._voice_saver(path, track, name, database, path.parent.name)
+        )
+        if ok:
+            self.status_label.setText(f"Saved {count} samples of the voice of {name}.")
+
+    def _identify_speaker(self) -> None:
+        database = self._voice_database()
+        index = self._shown_track
+        if self.session is None or index is None:
+            self.status_label.setText("Move the playhead onto a track first.")
+            return
+        if database is None or not database.stamps():
+            self.status_label.setText("No voice is saved yet. Type an Artist, then click Save voice.")
+            return
+        track, path = self.session.tracks[index], self.path
+        threshold, margin = self._setting("speaker_match_threshold"), self._setting("speaker_match_margin")
+        ok, name = self._voice_task(
+            "Listening to the voice...", lambda: self._identifier(path, track, database, threshold, margin)
+        )
+        if not ok:
+            return
+        current, typed = self._metadata_state("artist")
+        if name is None:
+            self.status_label.setText("Could not tell whose voice this is.")
+        elif typed and current != name:
+            self.status_label.setText(f"The voice sounds like {name}, but the Artist is {current}, so it was not changed.")
+        else:
+            if not typed:
+                self._change(lambda: self.session.set_metadata(index, "artist", name))
+            self.status_label.setText(f"The voice is {name}.")
+
+    def _manage_voices(self) -> None:
+        database = self._voice_database()
+        if database is not None:
+            VoicesDialog(database, self).exec()
+
     # --- exporting ------------------------------------------------------
     def wait_for_export(self) -> None:
         if self._export_worker is not None:
@@ -509,9 +749,10 @@ class EditorView(QWidget):
     def _update_export_enabled(self) -> None:
         session = self.session
         can_export = session is not None and bool(session.tracks) and self.exports_dir is not None
-        self.export_button.setEnabled(can_export and not self._exporting)
-        self.save_exit_button.setEnabled(session is not None and not self._exporting)
-        self.back_button.setEnabled(not self._exporting)
+        busy = self._exporting or self._auto_editing
+        self.export_button.setEnabled(can_export and not busy)
+        self.save_exit_button.setEnabled(session is not None and not busy)
+        self.back_button.setEnabled(not busy)
 
     def _save_and_exit(self) -> None:
         """Edits are saved as they are made, so only the tracks need exporting before the application closes."""
@@ -588,6 +829,7 @@ class EditorView(QWidget):
             value, changed = self._metadata_state(name) if usable else ("", False)
             edit.setText(value)
             self.metadata_reverts[name].setEnabled(changed)
+        self._update_voice_buttons()
 
     def _metadata_edited(self, name: str, text: str) -> None:
         """Saved straight away, so changing the selected track never loses what was typed."""
@@ -599,6 +841,7 @@ class EditorView(QWidget):
         else:
             self.session.set_metadata(self._shown_track, name, value)
         self.metadata_reverts[name].setEnabled(value is not None)
+        self._update_voice_buttons()
 
     def _metadata_reverted(self, name: str) -> None:
         if name == "album":
@@ -620,9 +863,10 @@ class EditorView(QWidget):
             self.track_list.clear()
             for i, track in enumerate(session.tracks):
                 removed = f", {len(track.removed)} removed" if track.removed else ""
+                check = "   - please check" if (track.start, track.end) in self._doubtful else ""
                 self.track_list.addItem(
                     f"Track {i + 1}   {format_time(track.start)} to {format_time(track.end)}"
-                    f"   ({format_time(track.length)} long{removed})"
+                    f"   ({format_time(track.length)} long{removed}){check}"
                 )
         self.undo_button.setEnabled(session.can_undo)
         self.redo_button.setEnabled(session.can_redo)

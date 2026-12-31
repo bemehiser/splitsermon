@@ -115,6 +115,16 @@ In **Editor** mode, the shared timeline displays the audio waveform with a time 
 - **Scroll:** Drag the horizontal scrollbar below the timeline when zoomed in.
 - **Jump to a track:** Click any track in the **Track list** on the bottom left to move the playhead to that track's start.
 
+### Auto-edit
+
+Click **Auto-edit** to let SplitService find the tracks in a full service recording. It looks for the sermonette, the announcements and the sermon, and for local announcements after the closing prayer when there are any. Songs, prayers and introductions are left out. Each track starts half a second after the host has introduced it and ends half a second after the speaker stops. The local announcements start where the closing prayer ends.
+
+- It takes a minute or two for a long recording. The edit buttons wait while it runs, and closing the file cancels it.
+- Any tracks you had already made are replaced. Click **Undo** to bring them back.
+- The status line says which service layout was recognised, how sure SplitService is (**high**, **medium** or **low**), and which tracks to check. Tracks that need a look are marked "please check" in the track list until you change them.
+- If no layout fits, no tracks are made and the status line says why.
+- Auto-edit is a first draft. Listen to the start and end of each track and fine-tune them by dragging the edges.
+
 ### Creating tracks
 
 1. Move the playhead to where a track should begin (outside any existing track).
@@ -173,7 +183,19 @@ The **Metadata** panel displays tags for the track currently under the playhead 
 | **Year** | Four-digit year of the recording (`YYYY`) |
 | **Comment** | Blank |
 
+The fourth track made by Auto-edit is titled `local_announcements_YYYY_MM_DD`.
+
 Click the **Reset** button (`↺`) next to any field to revert it to its default value.
+
+### Voices
+
+SplitService can fill in the **Artist** of a track when it recognises the speaker's voice.
+
+1. Type the speaker's name in **Artist** on one of their tracks and click **Save voice**. SplitService keeps three short samples of the voice.
+2. From then on, **Auto-edit** fills in the Artist of tracks with that voice. To do it for a single track, put the playhead on the track and click **Identify speaker**. It never replaces an Artist you typed; it only tells you what it heard.
+3. Click **Manage voices** to rename or delete saved voices. Save voices from a few different days to make recognition more reliable.
+
+A voice is only recognised when three samples taken throughout the track all match the same saved speaker. Voices are stored in `voices.db` in the project folder and never leave your computer. Set `speaker_recognition` to `false` in `config.json` to turn this off.
 
 ### Exporting tracks
 

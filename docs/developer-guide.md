@@ -12,6 +12,7 @@ This guide covers setting up a development environment, running tests, understan
 - **Audio capture:** `sounddevice >= 0.4.6` (PortAudio) + `numpy >= 1.26`
 - **Audio decoding & MP3 encoding:** `imageio-ffmpeg >= 0.5` (bundles `ffmpeg` with `libmp3lame`)
 - **ID3 tagging:** `mutagen >= 1.48.1`
+- **Auto-edit models:** `onnxruntime` running two bundled ONNX models (see [Auto-edit](#auto-edit))
 - **Testing:** `pytest >= 8`, `pytest-qt >= 4.4`
 - **Packaging:** `pyinstaller >= 6.10` (optional `build` extra)
 
@@ -48,6 +49,14 @@ sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 
    ```
 
    Alternatively, activate `.venv` and run `python -m splitservice`.
+
+3. Download the Auto-edit models. They are large, so they are not kept in git:
+
+   ```bash
+   uv run python tools/fetch_models.py
+   ```
+
+   Without them the app runs, but **Auto-edit** and the voice buttons report that a model file is missing. The tests do not need them.
 
 ### macOS microphone permission during development
 
@@ -89,11 +98,19 @@ The package lives under `src/splitservice/`. `MainWindow` (`app.py`) hosts a sha
 | `schedule.py` | `Schedule` dataclass (`start`, `max_length`, `stop_at`), validation, and `stop_deadline()`. |
 | `schedule_panel.py` | `SchedulePanel` widget for configuring and arming/canceling a scheduled recording. |
 | `recovery_dialog.py` | `RecoveryDialog` modal prompting to recover, delete, or defer unfinished temp recordings. |
-| `editor_view.py` | `EditorView` UI, `PeaksWorker` and `ExportWorker` (`QThread`), playback polling, keyboard shortcuts, edit actions, metadata form, and export orchestration. |
+| `editor_view.py` | `EditorView` UI, `PeaksWorker`, `AutoEditWorker` and `ExportWorker` (`QThread`), playback polling, keyboard shortcuts, edit actions, Auto-edit and the voice buttons, metadata form, and export orchestration. |
 | `timeline.py` | `TimelineWidget` custom `QPainter` widget: time ruler, peak-reduced waveform, track/removal overlays, edge-drag resizing, playhead scrubbing, and cursor-anchored wheel zoom. |
 | `peaks.py` | `compute_peaks()` streaming audio through `ffmpeg` (`s16le`, `8000 Hz`, mono) and reducing every `16` samples into `(min, max)` pairs (`500` peaks/sec). |
 | `player.py` | `QtPlayer` wrapper around `QMediaPlayer` / `QAudioOutput` with deferred seek handling when stopped. |
-| `edits.py` | `EditSession` and `Track` data model: non-destructive track cuts, interior removals, edge resizing, 200-step undo/redo, atomic `edits.json` persistence, and `clean_up_exported()`. |
+| `edits.py` | `EditSession` and `Track` data model: non-destructive track cuts, interior removals, edge resizing, `replace_tracks()` (Auto-edit, one undo step), 200-step undo/redo, atomic `edits.json` persistence, and `clean_up_exported()`. |
+| `autoedit.py` | `analyse()`: decodes a full recording, finds the speech and music segments and speaker turns, matches them to a service template and returns an `AutoEditResult` (tracks, labels, confidence, doubtful tracks, notes). |
+| `patterns.py` | The service templates (`TEMPLATES`), duration priors (`PRIORS`), the aligner that fits segments to a template and `match()`, which scores every template and reports a confidence. Pure, no audio. |
+| `segments.py` | `Segment` and the helpers that turn per-frame speech/music scores into segments. Pure. |
+| `audio_features.py` | `decode()` (ffmpeg to 16 kHz mono), `classify()` (YAMNet speech and music probabilities), `energy()` and `find_pause()` for placing cuts in a pause. |
+| `speakers.py` | Kaldi-style `fbank`, the WeSpeaker `SpeakerEmbedder`, and the pure change-point, clustering and labelling code that turns embeddings into speaker turns. |
+| `models.py` | Locations of the bundled ONNX models, `load_session()` and `ModelMissing`. |
+| `voices.py` | `VoiceDatabase` (SQLite `voices.db` next to `config.json`), the 3-probe `identify()` and `save_voice()`. |
+| `voices_dialog.py` | The **Manage voices** dialog. |
 | `metadata.py` | `service_datetime()`, `default_metadata()`, and `effective_metadata()` merging user overrides with defaults. |
 | `export.py` | `export_tracks()` and `safe_name()`, writing `01_<title>.mp3`, `02_<title>.mp3`, etc. |
 | `mp3.py` | `export_mp3()` invoking bundled `ffmpeg` (`libmp3lame`, ABR, mono, `atrim`+`concat` filtergraph for removed sections) and `mutagen` for ID3v2.3 `COMM` frames. |
@@ -115,7 +132,12 @@ Stored at `<project_root>/config.json` with `config_version: 1`. Defaults in `sr
   "temp_dir": "temp",
   "recording_channels": "mono",
   "mp3_bitrate_kbps": 128,
-  "metadata_titles": ["sermonette", "announcements", "sermon"],
+  "metadata_titles": ["sermonette", "announcements", "sermon", "local_announcements"],
+  "auto_edit_start_pad_seconds": 0.5,
+  "auto_edit_end_pad_seconds": 0.5,
+  "speaker_recognition": true,
+  "speaker_match_threshold": 0.6,
+  "speaker_match_margin": 0.1,
   "config_version": 1
 }
 ```
@@ -135,9 +157,32 @@ Stored at `<project_root>/config.json` with `config_version: 1`. Defaults in `sr
 Long-running work runs off the Qt UI thread via `QThread` subclasses:
 - `FinishWorker` (`recording_view.py`) — finalizes WAVs and encodes `full_service.mp3`.
 - `PeaksWorker` (`editor_view.py`) — decodes waveform peaks via `ffmpeg`.
+- `AutoEditWorker` (`editor_view.py`) — runs `autoedit.analyse()` and then names the voices; it is cancelled when the file is closed.
 - `ExportWorker` (`editor_view.py`) — encodes split MP3 tracks via `ffmpeg` + `mutagen`.
 
 While recording, armed on a schedule, or exporting, `RecordingView.busy_changed` disables `PathsPanel` so the active project cannot be changed mid-operation.
+
+### Auto-edit
+
+The design and its reasoning are in [`auto-edit-design.md`](auto-edit-design.md). In short:
+
+1. `audio_features.decode()` reads the recording as 16 kHz mono; `classify()` gives a speech and a music probability every 0.48 s (YAMNet).
+2. `segments.segments_from_scores()` makes speech and music segments. `speakers.embed_speech()` embeds 1.5 s windows of the speech (WeSpeaker) and `label_windows()`/`speaker_segments()` split the speech into turns by voice.
+3. `patterns.match()` aligns the segments to every template in `TEMPLATES` (a dynamic programme that may skip segments at a cost), scores the durations against `PRIORS`, and picks the cheapest. The confidence combines the fit with the margin to the best rival that gives different tracks. A rival that only adds or drops the local announcements sets `local_unsure` instead.
+4. `autoedit.tracks_from_match()` turns the chosen items into tracks, moving each cut into the nearest pause.
+5. `EditorView._auto_edit_done()` replaces the tracks with `EditSession.replace_tracks()` (one undo step) and sets the title of a fourth track explicitly, because old project configs have only three titles.
+
+The speaker model is not used to tell who is who from the speaker alone: the announcements are usually given by the host, who can also be the sermon speaker. Voices are used to cut turns at the right place, and the matching relies on music/speech structure and durations.
+
+**Models.** `tools/fetch_models.py` downloads `yamnet.onnx` and `wespeaker.onnx` into `src/splitservice/model_files/` and checks their SHA-256. They are ignored by git. `platforms/splitservice.spec` refuses to build without them and bundles the folder as data; the build workflow runs the fetch script first. If you replace a speaker model, change `SPEAKER_MODEL_ID` in `models.py`: voice stamps made with another model id are ignored.
+
+**Voice stamps.** `voices.db` lives in the project root. Recognition takes three 25 s samples at 20%, 50% and 80% of a track's kept audio, averages the speech windows in each, and accepts a speaker only when all three agree, each at least `speaker_match_threshold` similar to the speaker's best stamp and `speaker_match_margin` ahead of the next speaker. On the real recordings, the same person scored about 0.85 to 0.96 and different people stayed below 0.5, so 0.6 sits in the gap.
+
+**Reviewing results.** `tools/review_autoedit.py` runs `analyse()` over a folder of full recordings and writes a report per file (segments, all template costs, chosen tracks) and, with `--clips`, short audio clips around every cut to listen to:
+
+```bash
+uv run python tools/review_autoedit.py messages/ review/ --clips
+```
 
 ---
 
@@ -153,7 +198,7 @@ QT_QPA_PLATFORM=offscreen uv run python tools/make_icons.py
 
 ## 7. Building Installers
 
-Installers are built with PyInstaller using `platforms/splitservice.spec` (which bundles `imageio-ffmpeg`'s `ffmpeg` binary and, on Linux, `libportaudio.so.2`). Output is written to `dist/`. PyInstaller cannot cross-compile, so run each build on its target OS.
+Installers are built with PyInstaller using `platforms/splitservice.spec` (which bundles `imageio-ffmpeg`'s `ffmpeg` binary, the Auto-edit models from `src/splitservice/model_files/` and, on Linux, `libportaudio.so.2`). Run `python tools/fetch_models.py` first; the spec stops without the models. Output is written to `dist/`. PyInstaller cannot cross-compile, so run each build on its target OS.
 
 | Platform | Command | Output | Additional requirements |
 | --- | --- | --- | --- |

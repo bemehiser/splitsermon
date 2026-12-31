@@ -1,4 +1,5 @@
 import json
+import threading
 
 import numpy as np
 import pytest
@@ -6,6 +7,9 @@ from fakes import FakePlayer
 from PySide6.QtCore import QPoint, Qt
 
 from splitservice.app import MainWindow
+from splitservice.autoedit import AutoEditResult
+from splitservice.config import Config
+from splitservice.edits import Track
 from splitservice.editor_view import EditorView
 from splitservice.mp3 import export_mp3
 from splitservice.project import Project
@@ -565,6 +569,150 @@ def test_closing_the_file_waits_for_a_running_export(qtbot, tmp_path):
     assert not editor.export_button.isEnabled()
 
 
+# --- auto-edit ---------------------------------------------------------------------------
+
+def make_auto_editor(qtbot, tmp_path, analyser, seconds=60):
+    editor = EditorView(player_factory=FakePlayer, analyser=analyser)
+    qtbot.addWidget(editor)
+    editor.resize(900, 500)
+    editor.show()
+    editor.load(make_wav(tmp_path / "service.wav", seconds))
+    qtbot.waitUntil(lambda: editor.duration > 0, timeout=10000)
+    return editor
+
+
+def fake_result(**changes):
+    values = dict(
+        pattern=3,
+        tracks=[Track(5, 20), Track(25, 30), Track(35, 50), Track(52, 58)],
+        confidence=0.9,
+        labels=["sermonette", "announcements", "sermon", "local_announcements"],
+    )
+    return AutoEditResult(**{**values, **changes})
+
+
+def test_the_auto_edit_button_needs_audio(qtbot, tmp_path):
+    editor = EditorView(player_factory=FakePlayer)
+    qtbot.addWidget(editor)
+    assert not editor.auto_edit_button.isEnabled()
+    editor = make_auto_editor(qtbot, tmp_path, lambda *a, **k: fake_result())
+    assert editor.auto_edit_button.isEnabled()
+
+
+def test_auto_edit_creates_the_tracks_and_says_what_it_decided(qtbot, tmp_path):
+    editor = make_auto_editor(qtbot, tmp_path, lambda *a, **k: fake_result())
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    assert editor.track_list.count() == 4
+    assert [(t.start, t.end) for t in editor.session.tracks] == [(5, 20), (25, 30), (35, 50), (52, 58)]
+    assert editor.status_label.text() == "Matched pattern 3. Created 4 tracks. Confidence: high."
+    assert editor.auto_edit_button.isEnabled() and editor.export_button.isEnabled() is False  # no exports folder
+    assert editor.timeline.playhead == 5
+    assert json.loads((tmp_path / "service.wav.edits.json").read_text())["tracks"][3]["start"] == 52
+
+
+def test_auto_edit_is_one_undo_step_and_replaces_the_tracks_the_user_made(qtbot, tmp_path):
+    editor = make_auto_editor(qtbot, tmp_path, lambda *a, **k: fake_result())
+    make_two_tracks(editor)
+    before = [(t.start, t.end) for t in editor.session.tracks]
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    editor.undo_button.click()
+    assert [(t.start, t.end) for t in editor.session.tracks] == before
+    assert editor.track_list.count() == 2
+
+
+def test_the_edit_buttons_wait_while_auto_edit_runs_and_progress_is_shown(qtbot, tmp_path):
+    proceed = threading.Event()
+
+    def analyser(path, progress, **kwargs):
+        progress(0.4, "Finding the songs...")
+        proceed.wait(10)
+        return fake_result()
+
+    editor = make_auto_editor(qtbot, tmp_path, analyser)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: "40%" in editor.status_label.text(), timeout=10000)
+    assert editor.status_label.text().startswith("Analysing audio... 40%")
+    assert not any(button.isEnabled() for button in editor.edit_buttons)
+    assert not editor.back_button.isEnabled() and not editor.save_exit_button.isEnabled()
+    proceed.set()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    assert editor.auto_edit_button.isEnabled() and editor.back_button.isEnabled()
+    assert editor.undo_button.isEnabled() and not editor.redo_button.isEnabled()
+
+
+def test_the_fourth_track_is_titled_local_announcements_even_when_the_config_has_three_titles(qtbot, tmp_path):
+    config = Config(tmp_path / "config.json")
+    config.set("metadata_titles", ["sermonette", "announcements", "sermon"])
+    editor = EditorView(player_factory=FakePlayer, config=config, analyser=lambda *a, **k: fake_result())
+    qtbot.addWidget(editor)
+    editor.show()
+    editor.load(make_wav(tmp_path / "service.wav", 60))
+    qtbot.waitUntil(lambda: editor.duration > 0, timeout=10000)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    editor._seek(53)
+    assert editor.metadata_edits["title"].text().startswith("local_announcements_")
+    editor._seek(6)
+    assert editor.metadata_edits["title"].text().startswith("sermonette_")
+
+
+def test_doubtful_tracks_are_flagged_in_the_list_and_named_in_the_status_line(qtbot, tmp_path):
+    result = fake_result(confidence=0.6, doubtful={2}, notes=["The sermon is 38 min, shorter than usual."])
+    editor = make_auto_editor(qtbot, tmp_path, lambda *a, **k: result)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    assert [editor.track_list.item(i).text().endswith("please check") for i in range(4)] == [False, False, True, False]
+    assert "Confidence: medium." in editor.status_label.text()
+    assert "Please check track 3 (sermon)." in editor.status_label.text()
+    assert "The sermon is 38 min, shorter than usual." in editor.status_label.text()
+    editor._seek(36)
+    editor.session.resize_track(2, "end", 49)  # once the user changes the track it is no longer flagged
+    editor._refresh_edits()
+    assert not editor.track_list.item(2).text().endswith("please check")
+
+
+def test_when_nothing_fits_no_tracks_are_made_and_the_reason_is_shown(qtbot, tmp_path):
+    result = AutoEditResult(0, [], 0.0, ["Could not find the sermon in this recording."])
+    editor = make_auto_editor(qtbot, tmp_path, lambda *a, **k: result)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: "created no tracks" in editor.status_label.text(), timeout=10000)
+    assert "Could not find the sermon" in editor.status_label.text()
+    assert editor.session.tracks == [] and not editor.session.can_undo
+    assert editor.auto_edit_button.isEnabled()
+
+
+def test_a_failed_auto_edit_is_reported(qtbot, tmp_path):
+    def analyser(*args, **kwargs):
+        raise RuntimeError("the model file is missing")
+
+    editor = make_auto_editor(qtbot, tmp_path, analyser)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: "could not analyse" in editor.status_label.text(), timeout=10000)
+    assert "the model file is missing" in editor.status_label.text()
+    assert editor.auto_edit_button.isEnabled()
+
+
+def test_closing_the_file_stops_a_running_auto_edit(qtbot, tmp_path):
+    started = threading.Event()
+
+    def analyser(path, progress, **kwargs):
+        started.set()
+        for _ in range(500):
+            progress(0.1, "working")  # the editor stops the analysis by raising from here
+            threading.Event().wait(0.01)
+        return fake_result()
+
+    editor = make_auto_editor(qtbot, tmp_path, analyser)
+    editor.auto_edit_button.click()
+    assert started.wait(10)
+    editor.unload()
+    assert editor.session is None and not editor._auto_worker.isRunning()
+    qtbot.wait(50)
+    assert editor.status_label.text() == "Open a recording to edit it."
+
+
 # --- temporary files are cleaned up when the project is closed ---------------------------
 
 def make_service(project, name, exported):
@@ -619,3 +767,162 @@ def test_the_window_exports_into_the_projects_exports_folder(qtbot, tmp_path):
     editor.export_button.click()
     qtbot.waitUntil(lambda: editor.session.exported, timeout=20000)
     assert len(list((window.project.root / "exports").rglob("01_sermonette_*.mp3"))) == 1
+
+
+# --- voices ------------------------------------------------------------------------------
+
+def make_voice_editor(qtbot, tmp_path, identifier=None, saver=None, saved=True, recognition=True):
+    """An editor with the four fake tracks of auto-edit and, when saved, one voice in the project's database."""
+    from splitservice.voices import VoiceDatabase
+
+    config = Config(tmp_path / "config.json")
+    config.set("speaker_recognition", recognition)
+    if saved:
+        VoiceDatabase(tmp_path / "voices.db").add_stamps("Mr. Smith", np.ones((1, 256), dtype=np.float32))
+    editor = EditorView(
+        player_factory=FakePlayer, config=config, analyser=lambda *a, **k: fake_result(),
+        identifier=identifier or (lambda *a: None), voice_saver=saver or (lambda *a: 3),
+    )
+    qtbot.addWidget(editor)
+    editor.resize(900, 500)
+    editor.show()
+    editor.load(make_wav(tmp_path / "service.wav", 60))
+    qtbot.waitUntil(lambda: editor.duration > 0, timeout=10000)
+    editor.auto_edit_button.click()
+    qtbot.waitUntil(lambda: len(editor.session.tracks) == 4, timeout=10000)
+    return editor
+
+
+def test_auto_edit_fills_in_the_artist_of_a_track_with_a_saved_voice(qtbot, tmp_path):
+    seen = []
+
+    def identifier(path, track, database, threshold, margin):
+        seen.append((path, threshold, margin))
+        return "Mr. Smith" if track.start == 35 else None
+
+    editor = make_voice_editor(qtbot, tmp_path, identifier)
+    editor._seek(36)
+    assert editor.metadata_edits["artist"].text() == "Mr. Smith"
+    editor._seek(6)
+    assert editor.metadata_edits["artist"].text() == ""
+    assert "Track 3 sounds like Mr. Smith." in editor.status_label.text()
+    assert seen[0] == (tmp_path / "service.wav", 0.6, 0.1) and len(seen) == 4
+
+
+def test_auto_edit_does_not_listen_for_voices_when_none_is_saved_or_recognition_is_off(qtbot, tmp_path):
+    def identifier(*args):
+        raise AssertionError("should not be called")
+
+    make_voice_editor(qtbot, tmp_path, identifier, saved=False)
+    (tmp_path / "other").mkdir()
+    make_voice_editor(qtbot, tmp_path / "other", identifier, recognition=False)
+
+
+def test_a_problem_with_voice_recognition_does_not_stop_auto_edit(qtbot, tmp_path):
+    def identifier(*args):
+        raise RuntimeError("model missing")
+
+    editor = make_voice_editor(qtbot, tmp_path, identifier)
+    assert len(editor.session.tracks) == 4
+    assert "Speaker recognition did not work. model missing" in editor.status_label.text()
+
+
+def test_save_voice_needs_an_artist_and_remembers_the_voice_under_that_name(qtbot, tmp_path):
+    calls = []
+    editor = make_voice_editor(qtbot, tmp_path, saver=lambda *args: calls.append(args) or 3)
+    editor._seek(36)
+    assert not editor.save_voice_button.isEnabled()
+    editor.metadata_edits["artist"].setText("Mr. Jones")
+    editor.metadata_edits["artist"].textEdited.emit("Mr. Jones")
+    assert editor.save_voice_button.isEnabled()
+    editor.save_voice_button.click()
+    path, track, name, database, source = calls[0]
+    assert (path, (track.start, track.end), name, database.path, source) == (
+        tmp_path / "service.wav", (35, 50), "Mr. Jones", tmp_path / "voices.db", tmp_path.name,
+    )
+    assert editor.status_label.text() == "Saved 3 samples of the voice of Mr. Jones."
+
+
+def test_save_voice_says_why_it_failed(qtbot, tmp_path):
+    from splitservice.voices import VoiceError
+
+    def saver(*args):
+        raise VoiceError("There is not enough speech on this track to save a voice.")
+
+    editor = make_voice_editor(qtbot, tmp_path, saver=saver)
+    editor._seek(36)
+    editor.metadata_edits["artist"].setText("X")
+    editor.metadata_edits["artist"].textEdited.emit("X")
+    editor.save_voice_button.click()
+    assert editor.status_label.text() == "There is not enough speech on this track to save a voice."
+
+
+def test_identify_speaker_fills_in_a_blank_artist_as_an_edit_that_can_be_undone(qtbot, tmp_path):
+    editor = make_voice_editor(qtbot, tmp_path, identifier=lambda *a: "Mr. Smith")
+    editor.session.set_metadata(0, "artist", None)
+    editor._seek(36)
+    assert editor.metadata_edits["artist"].text() == "Mr. Smith"  # auto-edit had already done it
+    editor._seek(6)
+    editor.identify_button.click()
+    assert editor.metadata_edits["artist"].text() == "Mr. Smith"
+    assert editor.status_label.text() == "The voice is Mr. Smith."
+    editor.undo_button.click()
+    assert editor.metadata_edits["artist"].text() == ""
+
+
+def test_identify_speaker_does_not_overwrite_an_artist_the_user_typed(qtbot, tmp_path):
+    editor = make_voice_editor(qtbot, tmp_path, identifier=lambda *a: "Mr. Smith")
+    editor._seek(6)
+    editor.metadata_edits["artist"].setText("Mr. Jones")
+    editor.metadata_edits["artist"].textEdited.emit("Mr. Jones")
+    editor.identify_button.click()
+    assert editor.metadata_edits["artist"].text() == "Mr. Jones"
+    assert "sounds like Mr. Smith, but the Artist is Mr. Jones" in editor.status_label.text()
+
+
+def test_identify_speaker_reports_when_it_is_not_sure_or_has_nothing_to_go_on(qtbot, tmp_path):
+    editor = make_voice_editor(qtbot, tmp_path, identifier=lambda *a: None)
+    editor._seek(6)
+    editor.identify_button.click()
+    assert editor.status_label.text() == "Could not tell whose voice this is."
+    editor._seek(31)  # between tracks
+    editor.identify_button.click()
+    assert editor.status_label.text() == "Move the playhead onto a track first."
+    (tmp_path / "other").mkdir()
+    editor = make_voice_editor(qtbot, tmp_path / "other", saved=False)
+    editor._seek(6)
+    editor.identify_button.click()
+    assert editor.status_label.text().startswith("No voice is saved yet.")
+
+
+def test_manage_voices_renames_and_deletes_saved_voices(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    from splitservice.voices import VoiceDatabase
+    from splitservice.voices_dialog import VoicesDialog
+
+    database = VoiceDatabase(tmp_path / "voices.db")
+    database.add_stamps("Mr. Smith", np.ones((2, 256), dtype=np.float32))
+    database.add_stamps("Ana", np.ones((1, 256), dtype=np.float32))
+    dialog = VoicesDialog(database)
+    qtbot.addWidget(dialog)
+    assert [dialog.voice_list.item(i).text() for i in range(2)] == ["Ana   (1 sample)", "Mr. Smith   (2 samples)"]
+    assert not dialog.rename_button.isEnabled()
+    dialog.voice_list.setCurrentRow(0)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Anna", True))
+    dialog.rename_button.click()
+    assert [s.name for s in database.speakers()] == ["Anna", "Mr. Smith"]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    dialog.voice_list.setCurrentRow(1)
+    dialog.delete_button.click()
+    assert [s.name for s in database.speakers()] == ["Anna"]
+
+
+def test_the_manage_voices_button_opens_the_dialog(qtbot, tmp_path, monkeypatch):
+    from splitservice.voices_dialog import VoicesDialog
+
+    opened = []
+    monkeypatch.setattr(VoicesDialog, "exec", lambda self: opened.append(self.database.path))
+    editor = make_voice_editor(qtbot, tmp_path)
+    editor.manage_voices_button.click()
+    assert opened == [tmp_path / "voices.db"]

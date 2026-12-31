@@ -210,6 +210,36 @@ def test_a_drag_is_one_undo_step():
     assert spans(session) == [(100, 400)]
 
 
+def test_replacing_the_tracks_is_one_undo_step_that_brings_the_old_tracks_back():
+    session = session_with_tracks((100, 400))
+    session.set_metadata(0, "artist", "someone")
+    session.replace_tracks([Track(500, 600), Track(10, 90)])
+    assert spans(session) == [(10, 90), (500, 600)]
+    session.undo()
+    assert spans(session) == [(100, 400)]
+    assert session.tracks[0].metadata == {"artist": "someone"}
+    session.redo()
+    assert spans(session) == [(10, 90), (500, 600)]
+
+
+def test_replacing_the_tracks_is_saved_and_clears_the_exported_flag(tmp_path):
+    path = tmp_path / "edits.json"
+    session = session_with_tracks((10, 100), path=path)
+    session.mark_exported()
+    revision = session.revision
+    session.replace_tracks([Track(20, 30)])
+    assert session.revision == revision + 1 and not session.exported
+    assert spans(EditSession(1000.0, path)) == [(20, 30)]
+
+
+def test_replacing_the_tracks_leaves_the_callers_tracks_alone():
+    session = EditSession(1000)
+    track = Track(20, 30)
+    session.replace_tracks([track])
+    session.set_metadata(0, "artist", "someone")
+    assert track.metadata == {}
+
+
 # --- saving ------------------------------------------------------------------------------
 
 def test_edits_path_is_next_to_the_audio(tmp_path):

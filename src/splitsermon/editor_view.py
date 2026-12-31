@@ -72,6 +72,7 @@ class ExportWorker(QThread):
 
 class EditorView(QWidget):
     back_requested = Signal()
+    exit_requested = Signal()
 
     def __init__(
         self,
@@ -87,6 +88,7 @@ class EditorView(QWidget):
         self._export_revision = 0
         self._export_folder: Path | None = None
         self._exporting = False
+        self._exit_after_export = False
         self._service_when = datetime.now()
         self._shown_track: int | None = None  # the track whose metadata the form shows
         self._player_factory = player_factory
@@ -118,11 +120,11 @@ class EditorView(QWidget):
         self.track_start_button = QPushButton("Track start")
         self.track_start_button.setToolTip(
             "Mark where a track begins at the red playhead. Then move to where it ends and click Track end. "
-            "Shortcut: C."
+            "Shortcut: S."
         )
         self.track_end_button = QPushButton("Track end")
         self.track_end_button.setToolTip(
-            "Finish the track that was started, ending at the red playhead. Shortcut: C."
+            "Finish the track that was started, ending at the red playhead. Shortcut: E."
         )
         self.remove_start_button = QPushButton("Remove start")
         self.remove_start_button.setToolTip(
@@ -133,7 +135,7 @@ class EditorView(QWidget):
         self.restore_button = QPushButton("Restore section")
         self.restore_button.setToolTip("Put back the removed section at the playhead.")
         self.delete_button = QPushButton("Delete track")
-        self.delete_button.setToolTip("Delete the track at the playhead. The audio itself is not changed.")
+        self.delete_button.setToolTip("Delete the track at the playhead. The audio itself is not changed. Shortcut: D.")
         self.undo_button = QPushButton("Undo")
         self.redo_button = QPushButton("Redo")
         self.export_button = QPushButton("Export tracks")
@@ -141,6 +143,8 @@ class EditorView(QWidget):
             "Save every track as an mp3 in the exports folder, with its metadata. "
             "When the project is closed, the full recording and the edits of exported services are deleted."
         )
+        self.save_exit_button = QPushButton("Save and exit")
+        self.save_exit_button.setToolTip("Export the tracks, then close the application.")
         self.edit_buttons = (
             self.track_start_button, self.track_end_button, self.remove_start_button, self.remove_end_button,
             self.restore_button, self.delete_button, self.undo_button, self.redo_button,
@@ -173,9 +177,24 @@ class EditorView(QWidget):
         self.scrollbar = QScrollBar(Qt.Horizontal)
         self.scrollbar.setToolTip("Move through the recording.")
 
-        top = QHBoxLayout()
+        # Above the timeline. The main window shows it only while editing.
+        self.top_bar = QWidget()
+        top = QHBoxLayout(self.top_bar)
+        top.setContentsMargins(0, 0, 0, 0)
         top.addWidget(self.back_button)
         top.addWidget(self.file_label, stretch=1)
+        self.keys_box = QGroupBox("Keyboard shortcuts")
+        keys = QVBoxLayout(self.keys_box)
+        keys.addWidget(QLabel(
+            "Space: play or pause\n"
+            "S: track start\n"
+            "E: track end\n"
+            "D: delete track\n"
+            "Left or J: move back\n"
+            "Right or K: move forward\n"
+            "H or L: page back or forward"
+        ))
+        keys.addStretch()
         transport = QHBoxLayout()
         transport.addWidget(self.play_button)
         transport.addWidget(self.time_label)
@@ -187,7 +206,6 @@ class EditorView(QWidget):
         self.controls = QWidget()
         controls = QVBoxLayout(self.controls)
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.addLayout(top)
         controls.addWidget(self.status_label)
         controls.addLayout(transport)
         edit_row = QHBoxLayout()
@@ -202,6 +220,7 @@ class EditorView(QWidget):
         controls.addLayout(bottom)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.top_bar)
         layout.addWidget(self.timeline, stretch=1)
         layout.addWidget(self.scrollbar)
         layout.addWidget(self.controls)
@@ -220,6 +239,7 @@ class EditorView(QWidget):
         self.remove_start_button.clicked.connect(self._remove_start)
         self.remove_end_button.clicked.connect(self._remove_end)
         self.export_button.clicked.connect(self._export)
+        self.save_exit_button.clicked.connect(self._save_and_exit)
         self.restore_button.clicked.connect(self._restore_section)
         self.delete_button.clicked.connect(self._delete_track)
         self.undo_button.clicked.connect(lambda: self._change(lambda: self.session.undo()))
@@ -234,7 +254,9 @@ class EditorView(QWidget):
         self._shortcuts = []
         for keys, action in (
             ("Space", self.toggle_playback),
-            ("C", self._cut),
+            ("S", self._track_start),
+            ("E", self._track_end),
+            ("D", self._delete_track),
             ("Left", lambda: self._nudge(-1)),
             ("J", lambda: self._nudge(-1)),
             ("Right", lambda: self._nudge(1)),
@@ -380,12 +402,6 @@ class EditorView(QWidget):
         timeline.set_view_start(timeline.view_start + direction * span)
         self._seek(timeline.playhead + direction * span, follow=True)
 
-    def _cut(self) -> None:
-        if self.session is not None and self.session.pending_track_start is not None:
-            self._track_end()
-        else:
-            self._track_start()
-
     # --- scrolling ------------------------------------------------------
     def _sync_scrollbar(self) -> None:
         timeline = self.timeline
@@ -475,7 +491,19 @@ class EditorView(QWidget):
         session = self.session
         can_export = session is not None and bool(session.tracks) and self.exports_dir is not None
         self.export_button.setEnabled(can_export and not self._exporting)
+        self.save_exit_button.setEnabled(session is not None and not self._exporting)
         self.back_button.setEnabled(not self._exporting)
+
+    def _save_and_exit(self) -> None:
+        """Edits are saved as they are made, so only the tracks need exporting before the application closes."""
+        session = self.session
+        if session is None or self._exporting:
+            return
+        if not session.tracks or self.exports_dir is None:
+            self.exit_requested.emit()
+            return
+        self._exit_after_export = True
+        self._export()
 
     def _export(self) -> None:
         session = self.session
@@ -499,6 +527,7 @@ class EditorView(QWidget):
 
     def _export_done(self, paths: list[Path]) -> None:
         self._exporting = False
+        exit_after, self._exit_after_export = self._exit_after_export, False
         self._update_export_enabled()
         session = self._export_session
         if session is None or session is not self.session:  # the file was closed meanwhile
@@ -509,9 +538,12 @@ class EditorView(QWidget):
         session.mark_exported()
         count = len(paths)
         self.status_label.setText(f"Exported {count} track{'s' if count != 1 else ''} to {self._export_folder}.")
+        if exit_after:
+            self.exit_requested.emit()
 
     def _export_failed(self, message: str) -> None:
         self._exporting = False
+        self._exit_after_export = False
         self._update_export_enabled()
         if self._export_session is not None and self._export_session is self.session:
             self.status_label.setText(f"Could not export the tracks. {message}")

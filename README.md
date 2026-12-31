@@ -73,11 +73,11 @@ The installers are not signed or notarized, so the operating system warns the fi
 - **macOS:** right-click the app and choose **Open**. The app asks for microphone access the first time you record.
 - **Windows:** in the SmartScreen warning, choose **More info > Run anyway**.
 
-Your projects live in your Documents folder, not the install folder, so installing a newer version over an older one keeps them. SplitSermon doesn't update itself.
+Your projects live in your home folder, not the install folder, so installing a newer version over an older one keeps them. SplitSermon doesn't update itself.
 
 ### Where files go
 
-- Recordings are saved in a project folder. The default is `~/Documents/SplitSermon`. You can change the folder in the app, and SplitSermon reopens the last one you used.
+- Recordings are saved in a project folder. The default is `~/SplitSermon`. You can change the folder in the app, and SplitSermon reopens the last one you used.
 - Recordings in progress are written to the project's temp folder, so the app can offer to recover them after a crash.
 
 ## License

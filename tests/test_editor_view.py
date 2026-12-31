@@ -244,7 +244,7 @@ def press(editor, keys):
     shortcut.activated.emit()
 
 
-def test_space_toggles_playback_and_c_marks_a_track(qtbot, tmp_path):
+def test_space_toggles_playback_and_s_e_mark_a_track(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     press(editor, "Space")
     assert editor.is_playing
@@ -252,12 +252,20 @@ def test_space_toggles_playback_and_c_marks_a_track(qtbot, tmp_path):
     assert not editor.is_playing
 
     editor._seek(2.0)
-    press(editor, "C")
+    press(editor, "S")
     assert editor.session.pending_track_start == 2.0
     editor._seek(5.0)
-    press(editor, "C")
+    press(editor, "E")
     assert editor.session.pending_track_start is None
     assert [(t.start, t.end) for t in editor.session.tracks] == [(2.0, 5.0)]
+
+
+def test_d_deletes_the_track_under_the_playhead(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    make_two_tracks(editor)
+    editor._seek(10)
+    press(editor, "D")
+    assert [(t.start, t.end) for t in editor.session.tracks] == [(25.0, 40.0)]
 
 
 def test_arrows_nudge_by_a_fraction_of_the_view_and_h_l_page(qtbot, tmp_path):
@@ -322,9 +330,9 @@ def test_zoom_in_reaches_a_half_second(qtbot, tmp_path):
 def make_two_tracks(editor):
     for start, end in ((5, 15), (25, 40)):
         editor._seek(start)
-        editor._cut()
+        editor._track_start()
         editor._seek(end)
-        editor._cut()
+        editor._track_end()
 
 
 def test_the_metadata_form_follows_the_track_under_the_playhead(qtbot, tmp_path):
@@ -415,9 +423,9 @@ def test_defaults_come_from_the_project_config(qtbot, tmp_path):
     qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
     editor = window.editor_view
     editor._seek(5)
-    editor._cut()
+    editor._track_start()
     editor._seek(10)
-    editor._cut()
+    editor._track_end()
     editor._seek(7)
     assert editor.metadata_edits["title"].text().startswith("first_part_")
 
@@ -431,13 +439,13 @@ def test_typing_in_a_field_does_not_trigger_the_shortcuts(qtbot, tmp_path):
     field = editor.metadata_edits["artist"]
     field.setFocus()
     playhead = editor.timeline.playhead
-    for key in (Qt.Key_J, Qt.Key_Space, Qt.Key_C, Qt.Key_L):
+    for key in (Qt.Key_J, Qt.Key_Space, Qt.Key_S, Qt.Key_E, Qt.Key_D, Qt.Key_L):
         qtbot.keyClick(field, key)
-    assert field.text() == "j cl"
+    assert field.text() == "j sedl"
     assert not editor.is_playing
     assert editor.timeline.playhead == playhead
     assert editor.session.pending_track_start is None
-    assert editor.session.tracks[0].metadata == {"artist": "j cl"}
+    assert editor.session.tracks[0].metadata == {"artist": "j sedl"}
 
 
 # --- exporting --------------------------------------------------------------------------
@@ -508,6 +516,32 @@ def test_a_failed_export_is_reported(qtbot, tmp_path):
     assert editor.export_button.isEnabled() and not editor.session.exported
 
 
+def test_save_and_exit_exports_the_tracks_then_asks_to_exit(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    with qtbot.waitSignal(editor.exit_requested, timeout=20000):
+        editor.save_exit_button.click()
+    assert editor.session.exported
+    assert len(list((tmp_path / "exports").rglob("*.mp3"))) == 2
+
+
+def test_save_and_exit_does_not_exit_when_the_export_fails(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    editor.exports_dir = lambda: tmp_path / "exports"
+    make_two_tracks(editor)
+    (tmp_path / "service.wav").unlink()
+    with qtbot.assertNotEmitted(editor.exit_requested):
+        editor.save_exit_button.click()
+        qtbot.waitUntil(lambda: "Could not export" in editor.status_label.text(), timeout=20000)
+
+
+def test_save_and_exit_with_no_tracks_exits_at_once(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    with qtbot.waitSignal(editor.exit_requested, timeout=1000):
+        editor.save_exit_button.click()
+
+
 def test_closing_the_file_waits_for_a_running_export(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path, seconds=60)
     editor.exports_dir = lambda: tmp_path / "exports"
@@ -566,9 +600,9 @@ def test_the_window_exports_into_the_projects_exports_folder(qtbot, tmp_path):
     qtbot.waitUntil(lambda: window.editor_view.duration > 0, timeout=10000)
     editor = window.editor_view
     editor._seek(5)
-    editor._cut()
+    editor._track_start()
     editor._seek(10)
-    editor._cut()
+    editor._track_end()
     editor.export_button.click()
     qtbot.waitUntil(lambda: editor.session.exported, timeout=20000)
     assert len(list((window.project.root / "exports").rglob("01_sermonette_*.mp3"))) == 1

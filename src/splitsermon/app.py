@@ -49,6 +49,9 @@ class MainWindow(QMainWindow):
             exports_dir=lambda: self.project.resolve("exports_dir"),
         )
         self.editor_view.controls.setVisible(False)  # the timeline is shared; its controls show only when editing
+        self.editor_view.top_bar.setVisible(False)
+        self.editor_view.keys_box.setVisible(False)
+        self.editor_view.save_exit_button.setVisible(False)
         self.paths_panel = PathsPanel(project)
         self.paths_panel.project_requested.connect(self.open_project)
         # The project must not change while recording or exporting.
@@ -57,14 +60,25 @@ class MainWindow(QMainWindow):
         self.recording_view.recording_started.connect(self._recording_started)
         self.recording_view.live_audio.connect(self.editor_view.timeline.set_live)
         self.editor_view.back_requested.connect(self.show_recording)
+        self.editor_view.exit_requested.connect(self.close)
 
         left = QVBoxLayout()
         left.addWidget(self.recording_view)
         left.addWidget(self.editor_view, stretch=1)
         central = QWidget()
-        layout = QHBoxLayout(central)
-        layout.addLayout(left, stretch=1)
-        layout.addWidget(self.paths_panel)
+        columns = QHBoxLayout()
+        columns.addLayout(left, stretch=1)
+        right = QVBoxLayout()
+        right.addWidget(self.paths_panel)
+        right.addWidget(self.editor_view.keys_box)
+        right.addStretch()
+        columns.addLayout(right)
+        bottom_row = QHBoxLayout()  # the save and exit button sits in the window's bottom right corner
+        bottom_row.addStretch()
+        bottom_row.addWidget(self.editor_view.save_exit_button)
+        layout = QVBoxLayout(central)
+        layout.addLayout(columns, stretch=1)
+        layout.addLayout(bottom_row)
         self.setCentralWidget(central)
 
         self._show_project(project)
@@ -89,6 +103,9 @@ class MainWindow(QMainWindow):
         if mode == self.mode:
             return
         self.mode = mode
+        self.editor_view.top_bar.setVisible(mode == EDITING)
+        self.editor_view.keys_box.setVisible(mode == EDITING)
+        self.editor_view.save_exit_button.setVisible(mode == EDITING)
         hiding, showing = self.recording_view, self.editor_view.controls
         if mode == RECORDING:
             hiding, showing = showing, hiding
@@ -177,8 +194,7 @@ class MainWindow(QMainWindow):
 
 
 def default_project_root() -> Path:
-    documents = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
-    return Path(documents) / APP_NAME
+    return Path.home() / APP_NAME
 
 
 def start(project: Project, user_dir: Path, *, splash_ms: int = SPLASH_MS) -> MainWindow:

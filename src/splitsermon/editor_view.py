@@ -117,21 +117,16 @@ class EditorView(QWidget):
         self.status_label = QLabel("Open a recording to edit it.")
         self.timeline = TimelineWidget()
 
-        self.track_start_button = QPushButton("Track start")
-        self.track_start_button.setToolTip(
-            "Mark where a track begins at the red playhead. Then move to where it ends and click Track end. "
-            "Shortcut: S."
+        self.cut_track_button = QPushButton("Cut track")
+        self.cut_track_button.setToolTip(
+            "First click: mark where a track begins at the red playhead. Move to where it ends and click again "
+            "to finish the track. Shortcut: C, which also works for Cut out."
         )
-        self.track_end_button = QPushButton("Track end")
-        self.track_end_button.setToolTip(
-            "Finish the track that was started, ending at the red playhead. Shortcut: E."
+        self.cut_out_button = QPushButton("Cut out")
+        self.cut_out_button.setToolTip(
+            "Cut a section out of a track, for example a glitch in the audio. First click: mark where the "
+            "section begins. Move to where it ends and click again. Shortcut: C, which also works for Cut track."
         )
-        self.remove_start_button = QPushButton("Remove start")
-        self.remove_start_button.setToolTip(
-            "Mark where a section to cut out of the track begins, for example a glitch in the audio."
-        )
-        self.remove_end_button = QPushButton("Remove end")
-        self.remove_end_button.setToolTip("Cut out the section from the marked start to the playhead.")
         self.restore_button = QPushButton("Restore section")
         self.restore_button.setToolTip("Put back the removed section at the playhead.")
         self.delete_button = QPushButton("Delete track")
@@ -146,7 +141,7 @@ class EditorView(QWidget):
         self.save_exit_button = QPushButton("Save and exit")
         self.save_exit_button.setToolTip("Export the tracks, then close the application.")
         self.edit_buttons = (
-            self.track_start_button, self.track_end_button, self.remove_start_button, self.remove_end_button,
+            self.cut_track_button, self.cut_out_button,
             self.restore_button, self.delete_button, self.undo_button, self.redo_button,
         )
         self.track_list = QListWidget()
@@ -187,8 +182,7 @@ class EditorView(QWidget):
         keys = QVBoxLayout(self.keys_box)
         keys.addWidget(QLabel(
             "Space: play or pause\n"
-            "S: track start\n"
-            "E: track end\n"
+            "C: cut track or cut out\n"
             "D: delete track\n"
             "Left or J: move back\n"
             "Right or K: move forward\n"
@@ -234,10 +228,8 @@ class EditorView(QWidget):
         self.zoom_in_button.clicked.connect(self.timeline.zoom_in)
         self.zoom_out_button.clicked.connect(self.timeline.zoom_out)
         self.zoom_fit_button.clicked.connect(self.timeline.zoom_fit)
-        self.track_start_button.clicked.connect(self._track_start)
-        self.track_end_button.clicked.connect(self._track_end)
-        self.remove_start_button.clicked.connect(self._remove_start)
-        self.remove_end_button.clicked.connect(self._remove_end)
+        self.cut_track_button.clicked.connect(self._cut_track)
+        self.cut_out_button.clicked.connect(self._cut_out)
         self.export_button.clicked.connect(self._export)
         self.save_exit_button.clicked.connect(self._save_and_exit)
         self.restore_button.clicked.connect(self._restore_section)
@@ -254,8 +246,7 @@ class EditorView(QWidget):
         self._shortcuts = []
         for keys, action in (
             ("Space", self.toggle_playback),
-            ("S", self._track_start),
-            ("E", self._track_end),
+            ("C", self._cut),
             ("D", self._delete_track),
             ("Left", lambda: self._nudge(-1)),
             ("J", lambda: self._nudge(-1)),
@@ -424,11 +415,39 @@ class EditorView(QWidget):
         self._refresh_edits()
         return result
 
+    def _cut(self) -> None:
+        """The C key: finish whatever is started, else cut out inside a track, else start a track."""
+        session = self.session
+        if session is None:
+            return
+        if session.pending_removal_start is not None:
+            self._remove_end()
+        elif session.pending_track_start is not None:
+            self._track_end()
+        elif session.index_at(self.timeline.playhead) is not None:
+            self._remove_start()
+        else:
+            self._track_start()
+
+    def _cut_track(self) -> None:
+        """Mark the start of a track, or its end when a start is already marked."""
+        if self.session is not None and self.session.pending_track_start is not None:
+            self._track_end()
+        else:
+            self._track_start()
+
+    def _cut_out(self) -> None:
+        """Mark the start of a section to remove, or its end when a start is already marked."""
+        if self.session is not None and self.session.pending_removal_start is not None:
+            self._remove_end()
+        else:
+            self._remove_start()
+
     def _track_start(self) -> None:
         playhead = self.timeline.playhead
         if self._change(lambda: self.session.track_start(playhead)) is None and self.session.pending_track_start == playhead:
             self.status_label.setText(
-                f"Track start marked at {format_time(playhead)}. Move to where it ends and click Track end."
+                f"Track start marked at {format_time(playhead)}. Move to where it ends and click Cut track again."
             )
 
     def _track_end(self) -> None:
@@ -443,7 +462,7 @@ class EditorView(QWidget):
         self._change(lambda: self.session.removal_start(playhead))
         if self.session is not None and self.session.pending_removal_start == playhead:
             self.status_label.setText(
-                f"Removal start marked at {format_time(playhead)}. Move to where it ends and click Remove end."
+                f"Removal start marked at {format_time(playhead)}. Move to where it ends and click Cut out again."
             )
 
     def _remove_end(self) -> None:

@@ -32,9 +32,9 @@ def goto(editor, seconds):
 
 def make_track(editor, start, end):
     goto(editor, start)
-    editor.track_start_button.click()
+    editor.cut_track_button.click()
     goto(editor, end)
-    editor.track_end_button.click()
+    editor.cut_track_button.click()
 
 
 def spans(editor):
@@ -50,12 +50,12 @@ def mouse(widget, kind, x, buttons=Qt.LeftButton):
 def test_buttons_create_a_track_and_show_it_in_the_list(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     goto(editor, 10)
-    editor.track_start_button.click()
+    editor.cut_track_button.click()
     assert "Track start marked at 0:00:10" in editor.status_label.text()
     assert editor.timeline.pending_track_start == pytest.approx(10)
 
     goto(editor, 25)
-    editor.track_end_button.click()
+    editor.cut_track_button.click()
     assert spans(editor) == [(10, 25)]
     assert "Track 1 created, 0:00:15 long" in editor.status_label.text()
     assert editor.timeline.pending_track_start is None
@@ -67,19 +67,19 @@ def test_buttons_create_a_track_and_show_it_in_the_list(qtbot, tmp_path):
 def test_refused_edits_explain_themselves(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     goto(editor, 5)
-    editor.track_end_button.click()
+    editor._track_end()  # with no start marked
     assert "Mark the start" in editor.status_label.text()
 
     make_track(editor, 10, 20)
     goto(editor, 15)
-    editor.track_start_button.click()
+    editor.cut_track_button.click()
     assert "inside track 1" in editor.status_label.text()
 
     goto(editor, 40)
     editor.delete_button.click()
     assert "inside the track you want to delete" in editor.status_label.text()
     goto(editor, 40)
-    editor.remove_start_button.click()
+    editor.cut_out_button.click()
     assert "inside a track" in editor.status_label.text()
     assert len(editor.session.tracks) == 1
 
@@ -88,11 +88,11 @@ def test_removing_and_restoring_a_section(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     make_track(editor, 10, 50)
     goto(editor, 20)
-    editor.remove_start_button.click()
+    editor.cut_out_button.click()
     assert "Removal start marked" in editor.status_label.text()
     assert editor.timeline.pending_removal_start == pytest.approx(20)
     goto(editor, 30)
-    editor.remove_end_button.click()
+    editor.cut_out_button.click()
     assert editor.session.tracks[0].removed == [(20, 30)]
     assert "1 removed" in editor.track_list.item(0).text()
     assert "0:00:30 long" in editor.track_list.item(0).text()
@@ -189,9 +189,9 @@ def test_edits_are_saved_next_to_the_audio_and_restored(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     make_track(editor, 10, 50)
     goto(editor, 20)
-    editor.remove_start_button.click()
+    editor.cut_out_button.click()
     goto(editor, 30)
-    editor.remove_end_button.click()
+    editor.cut_out_button.click()
 
     saved = json.loads((tmp_path / "service.wav.edits.json").read_text())
     assert saved["tracks"] == [{"start": 10, "end": 50, "removed": [[20, 30]]}]
@@ -216,7 +216,7 @@ def test_edit_buttons_are_off_until_audio_is_loaded_and_after_unload(qtbot, tmp_
     qtbot.addWidget(editor)
     assert not any(button.isEnabled() for button in editor.edit_buttons)
     editor = make_editor(qtbot, tmp_path)
-    assert editor.track_start_button.isEnabled()
+    assert editor.cut_track_button.isEnabled()
     assert not editor.undo_button.isEnabled()  # nothing to undo yet
     editor.unload()
     assert not any(button.isEnabled() for button in editor.edit_buttons)
@@ -227,9 +227,9 @@ def test_tracks_and_removed_sections_are_drawn(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     make_track(editor, 10, 50)
     goto(editor, 20)
-    editor.remove_start_button.click()
+    editor.cut_out_button.click()
     goto(editor, 30)
-    editor.remove_end_button.click()
+    editor.cut_out_button.click()
     timeline = editor.timeline
     image = timeline.grab().toImage()
     dpr = timeline.devicePixelRatio()

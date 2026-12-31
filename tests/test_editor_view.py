@@ -244,7 +244,7 @@ def press(editor, keys):
     shortcut.activated.emit()
 
 
-def test_space_toggles_playback_and_s_e_mark_a_track(qtbot, tmp_path):
+def test_space_toggles_playback_and_c_marks_a_track(qtbot, tmp_path):
     editor = make_editor(qtbot, tmp_path)
     press(editor, "Space")
     assert editor.is_playing
@@ -252,12 +252,25 @@ def test_space_toggles_playback_and_s_e_mark_a_track(qtbot, tmp_path):
     assert not editor.is_playing
 
     editor._seek(2.0)
-    press(editor, "S")
+    press(editor, "C")
     assert editor.session.pending_track_start == 2.0
     editor._seek(5.0)
-    press(editor, "E")
+    press(editor, "C")
     assert editor.session.pending_track_start is None
     assert [(t.start, t.end) for t in editor.session.tracks] == [(2.0, 5.0)]
+
+
+def test_c_cuts_a_track_then_cuts_a_section_out_of_it(qtbot, tmp_path):
+    editor = make_editor(qtbot, tmp_path, seconds=60)
+    for seconds in (10, 40):
+        editor._seek(seconds)
+        press(editor, "C")
+    assert [(t.start, t.end) for t in editor.session.tracks] == [(10.0, 40.0)]
+    for seconds in (20, 30):
+        editor._seek(seconds)
+        press(editor, "C")
+    assert editor.session.tracks[0].removed == [(20.0, 30.0)]
+    assert editor.session.pending_removal_start is None
 
 
 def test_d_deletes_the_track_under_the_playhead(qtbot, tmp_path):
@@ -439,13 +452,13 @@ def test_typing_in_a_field_does_not_trigger_the_shortcuts(qtbot, tmp_path):
     field = editor.metadata_edits["artist"]
     field.setFocus()
     playhead = editor.timeline.playhead
-    for key in (Qt.Key_J, Qt.Key_Space, Qt.Key_S, Qt.Key_E, Qt.Key_D, Qt.Key_L):
+    for key in (Qt.Key_J, Qt.Key_Space, Qt.Key_C, Qt.Key_D, Qt.Key_L):
         qtbot.keyClick(field, key)
-    assert field.text() == "j sedl"
+    assert field.text() == "j cdl"
     assert not editor.is_playing
     assert editor.timeline.playhead == playhead
     assert editor.session.pending_track_start is None
-    assert editor.session.tracks[0].metadata == {"artist": "j sedl"}
+    assert editor.session.tracks[0].metadata == {"artist": "j cdl"}
 
 
 # --- exporting --------------------------------------------------------------------------

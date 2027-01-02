@@ -13,6 +13,7 @@ DEFAULTS: dict[str, Any] = {
     "recordings_dir": "recordings",
     "exports_dir": "exports",
     "temp_dir": "temp",  # raw recordings are written here until they are finished
+    "input_device": None,  # None means the system default input device
     "recording_channels": "mono",  # "mono" or "stereo"
     "mp3_bitrate_kbps": 128,  # average bitrate of exported mp3 files
     # Default track titles by position; later tracks are named track_<number>. A date is added.

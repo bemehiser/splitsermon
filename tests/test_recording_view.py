@@ -3,22 +3,25 @@ from fakes import FakePlayer, FakeStream
 
 from splitservice.app import MainWindow
 from splitservice.project import Project
-from splitservice.recorder import BLOCKSIZE
+from splitservice.recorder import BLOCKSIZE, InputDevice
 from splitservice.recordings import FULL_SERVICE_FILENAME, SOURCE_FILENAME
 from splitservice.recovery_dialog import RECOVER, RecoveryDialog
 
 
-def make_window(qtbot, tmp_path, input_channels=2):
+def make_window(qtbot, tmp_path, input_channels=2, devices=(), input_settings=None):
     streams = []
 
     def open_stream(**kwargs):
-        streams.append(FakeStream(**kwargs))
+        stream = FakeStream(**kwargs)
+        stream.options = kwargs
+        streams.append(stream)
         return streams[-1]
 
     window = MainWindow(
         Project(tmp_path / "church"),
         tmp_path / "user",
-        input_settings=lambda: (16000, input_channels),
+        input_settings=input_settings or (lambda: (16000, input_channels)),
+        input_devices=lambda: list(devices),
         open_stream=open_stream,
         player_factory=FakePlayer,
         animation_ms=0,
@@ -210,3 +213,61 @@ def test_no_recovery_dialog_when_temp_folder_is_empty(qtbot, tmp_path, monkeypat
     window, _ = make_window(qtbot, tmp_path)
     monkeypatch.setattr(RecoveryDialog, "exec", lambda self: (_ for _ in ()).throw(AssertionError("shown")))
     window.check_for_unfinished_recordings()
+
+
+def test_input_device_selection_is_saved_reverted_and_used_to_record(qtbot, tmp_path):
+    devices = [
+        InputDevice(index=1, name="Built-in Mic", max_input_channels=1, default_samplerate=48000),
+        InputDevice(index=2, name="USB Interface", max_input_channels=2, default_samplerate=44100),
+    ]
+    queried = []
+
+    def fake_settings(device=None):
+        queried.append(device)
+        return (44100, 2) if device == "USB Interface" else (48000, 1)
+
+    window, streams = make_window(qtbot, tmp_path, devices=devices, input_settings=fake_settings)
+    view = window.recording_view
+    config = window.project.config
+
+    assert [view.device_combo.itemText(i) for i in range(view.device_combo.count())] == [
+        "System default",
+        "Built-in Mic",
+        "USB Interface",
+    ]
+    assert config.get("input_device") is None
+    assert not view.device_revert.isEnabled()
+
+    view.device_combo.setCurrentIndex(view.device_combo.findData("USB Interface"))
+    assert config.get("input_device") == "USB Interface"
+    assert view.device_revert.isEnabled()
+
+    view.start_recording()
+    assert queried == ["USB Interface"]
+    assert streams[0].options["device"] == "USB Interface"
+    assert streams[0].options["samplerate"] == 44100
+    assert not view.device_combo.isEnabled()
+    assert not view.device_revert.isEnabled()
+    view.abort_recording()
+    assert view.device_combo.isEnabled()
+    assert view.device_revert.isEnabled()
+
+    view.device_revert.click()
+    assert config.get("input_device") is None
+    assert view.device_combo.currentData() is None
+    assert not view.device_revert.isEnabled()
+
+
+def test_missing_saved_device_falls_back_to_system_default_and_refresh_finds_new_device(qtbot, tmp_path):
+    available = [InputDevice(index=1, name="Built-in Mic", max_input_channels=1, default_samplerate=48000)]
+    window, _ = make_window(qtbot, tmp_path, devices=[])
+    view = window.recording_view
+    view._input_devices = lambda: list(available)
+
+    window.project.config.set("input_device", "USB Mic")
+    view.refresh_devices()
+    assert view.device_combo.currentData() is None  # falls back to System default when unplugged
+
+    available.append(InputDevice(index=2, name="USB Mic", max_input_channels=2, default_samplerate=48000))
+    view.refresh_devices()
+    assert view.device_combo.currentData() == "USB Mic"

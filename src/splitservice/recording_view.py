@@ -1,5 +1,6 @@
 """Recording controls. The live waveform is drawn by the shared timeline."""
 
+import inspect
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,14 @@ from PySide6.QtWidgets import (
 )
 
 from splitservice.project import Project
-from splitservice.recorder import BLOCKSIZE, Recorder, default_input_settings, recording_filename
+from splitservice.recorder import (
+    BLOCKSIZE,
+    InputDevice,
+    Recorder,
+    default_input_settings,
+    list_input_devices,
+    recording_filename,
+)
 from splitservice.recordings import SOURCE_FILENAME, finish_recording
 from splitservice.schedule import Schedule
 from splitservice.schedule_panel import SchedulePanel
@@ -55,6 +63,18 @@ class FinishWorker(QThread):
                 self.failed.emit(f"{wav.name}: {exc}")
 
 
+class _DeviceComboBox(QComboBox):
+    """Refreshes the device list whenever the dropdown is opened."""
+
+    def __init__(self, on_popup: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_popup = on_popup
+
+    def showPopup(self) -> None:
+        self._on_popup()
+        super().showPopup()
+
+
 class RecordingView(QWidget):
     busy_changed = Signal(bool)  # True while recording or exporting, when the project must not change
     service_saved = Signal(Path)  # the service folder that was created
@@ -65,15 +85,17 @@ class RecordingView(QWidget):
     def __init__(
         self,
         project: Project,
-        input_settings: Callable[[], tuple[int, int]] = default_input_settings,
+        input_settings: Callable[..., tuple[int, int]] = default_input_settings,
         open_stream: Callable | None = None,
         now: Callable[[], datetime] = datetime.now,
+        input_devices: Callable[[], list[InputDevice]] = list_input_devices,
     ) -> None:
         super().__init__()
         self.project = project
         self._input_settings = input_settings
         self._open_stream = open_stream
         self._now = now
+        self._input_devices = input_devices
         self.recorder: Recorder | None = None
         self._worker: FinishWorker | None = None
         self._exporting = False
@@ -107,6 +129,9 @@ class RecordingView(QWidget):
         self.elapsed_label = QLabel(format_elapsed(0))
         self.elapsed_label.setStyleSheet("font-size: 24px; font-family: monospace;")
 
+        self.device_combo = _DeviceComboBox(self.refresh_devices)
+        self.device_combo.setToolTip("Audio input device to record from.")
+        self.device_revert = make_revert_button()
         self.channels_combo = QComboBox()
         self.channels_combo.addItem("Mono", "mono")
         self.channels_combo.addItem("Stereo", "stereo")
@@ -130,14 +155,20 @@ class RecordingView(QWidget):
         controls.addWidget(self.edit_button)
         controls.addWidget(self.elapsed_label)
         controls.addStretch()
-        controls.addWidget(QLabel("Channels"))
-        controls.addWidget(self.channels_combo)
-        controls.addWidget(self.channels_revert)
-        controls.addWidget(QLabel("MP3 bitrate"))
-        controls.addWidget(self.bitrate_combo)
-        controls.addWidget(self.bitrate_revert)
+        settings = QHBoxLayout()
+        settings.addWidget(QLabel("Input"))
+        settings.addWidget(self.device_combo)
+        settings.addWidget(self.device_revert)
+        settings.addWidget(QLabel("Channels"))
+        settings.addWidget(self.channels_combo)
+        settings.addWidget(self.channels_revert)
+        settings.addWidget(QLabel("MP3 bitrate"))
+        settings.addWidget(self.bitrate_combo)
+        settings.addWidget(self.bitrate_revert)
+        settings.addStretch()
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
+        layout.addLayout(settings)
         layout.addWidget(self.schedule_panel)
         stop_row = QHBoxLayout()
         stop_row.addWidget(self.schedule_label)
@@ -154,8 +185,10 @@ class RecordingView(QWidget):
         self.schedule_button.toggled.connect(self._schedule_button_toggled)
         self.schedule_panel.schedule_requested.connect(self._arm_schedule)
         self.schedule_panel.cancel_requested.connect(self._disarm_schedule)
+        self.device_combo.currentIndexChanged.connect(self._device_changed)
         self.channels_combo.currentIndexChanged.connect(self._channels_changed)
         self.bitrate_combo.currentIndexChanged.connect(self._bitrate_changed)
+        self.device_revert.clicked.connect(lambda: self._revert("input_device"))
         self.channels_revert.clicked.connect(lambda: self._revert("recording_channels"))
         self.bitrate_revert.clicked.connect(lambda: self._revert("mp3_bitrate_kbps"))
 
@@ -176,8 +209,21 @@ class RecordingView(QWidget):
         self.project = project
         self._load_settings()
 
+    def refresh_devices(self) -> None:
+        """Reload available audio input devices while keeping the configured selection if present."""
+        selected = self.project.config.get("input_device")
+        self.device_combo.blockSignals(True)
+        self.device_combo.clear()
+        self.device_combo.addItem("System default", None)
+        for device in self._input_devices():
+            self.device_combo.addItem(device.name, device.name)
+        index = self.device_combo.findData(selected)
+        self.device_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.device_combo.blockSignals(False)
+
     def _load_settings(self) -> None:
         config = self.project.config
+        self.refresh_devices()
         self.channels_combo.blockSignals(True)
         self.channels_combo.setCurrentIndex(self.channels_combo.findData(config.get("recording_channels")))
         self.channels_combo.blockSignals(False)
@@ -196,8 +242,13 @@ class RecordingView(QWidget):
 
     def _update_revert_buttons(self) -> None:
         config = self.project.config
+        self.device_revert.setEnabled(not config.is_default("input_device"))
         self.channels_revert.setEnabled(not config.is_default("recording_channels"))
         self.bitrate_revert.setEnabled(not config.is_default("mp3_bitrate_kbps"))
+
+    def _device_changed(self) -> None:
+        self.project.config.set("input_device", self.device_combo.currentData())
+        self._update_revert_buttons()
 
     def _channels_changed(self) -> None:
         channels = self.channels_combo.currentData()
@@ -232,12 +283,22 @@ class RecordingView(QWidget):
         else:
             self.start_recording()
 
+    def _get_input_settings(self, device: str | None) -> tuple[int, int]:
+        if device is not None and len(inspect.signature(self._input_settings).parameters) > 0:
+            return self._input_settings(device)
+        return self._input_settings()
+
     def start_recording(self) -> None:
         temp_dir = self.project.resolve("temp_dir")
         temp_dir.mkdir(parents=True, exist_ok=True)
+        device = self.device_combo.currentData()
         try:
-            samplerate, input_channels = self._input_settings()
-            options = {"open_stream": self._open_stream} if self._open_stream else {}
+            samplerate, input_channels = self._get_input_settings(device)
+            options = {}
+            if self._open_stream:
+                options["open_stream"] = self._open_stream
+            if device is not None:
+                options["device"] = device
             self.recorder = Recorder(
                 temp_dir / recording_filename(datetime.now()),
                 mono=self.project.config.get("recording_channels") == "mono",
@@ -406,6 +467,8 @@ class RecordingView(QWidget):
         self.open_button.setEnabled(not recording)
         self.edit_button.setEnabled(self._last_edited is not None and not recording)
         self.pause_button.setText("Pause")
+        self.device_combo.setEnabled(not recording)
+        self.device_revert.setEnabled(not recording and not self.project.config.is_default("input_device"))
         self.channels_combo.setEnabled(not recording)
         self.channels_revert.setEnabled(not recording and not self.project.config.is_default("recording_channels"))
 

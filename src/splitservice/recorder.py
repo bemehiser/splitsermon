@@ -4,6 +4,7 @@ import array
 import queue
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,11 +32,39 @@ def recording_filename(when: datetime) -> str:
     return f"{RECORDING_PREFIX}{format_stamp(when)}.wav"
 
 
-def default_input_settings() -> tuple[int, int]:
-    """Return (samplerate, input_channels) of the default input device."""
+@dataclass(frozen=True)
+class InputDevice:
+    index: int
+    name: str
+    max_input_channels: int
+    default_samplerate: int
+
+
+def list_input_devices() -> list[InputDevice]:
+    """Return available audio input devices."""
     import sounddevice as sd
 
-    info = sd.query_devices(kind="input")
+    try:
+        devices = sd.query_devices()
+    except Exception:
+        return []
+    return [
+        InputDevice(
+            index=int(info["index"]),
+            name=str(info["name"]),
+            max_input_channels=int(info["max_input_channels"]),
+            default_samplerate=int(info["default_samplerate"]),
+        )
+        for info in devices
+        if int(info["max_input_channels"]) > 0
+    ]
+
+
+def default_input_settings(device: int | str | None = None) -> tuple[int, int]:
+    """Return (samplerate, input_channels) of the given input device, or the default."""
+    import sounddevice as sd
+
+    info = sd.query_devices(device, kind="input")
     return int(info["default_samplerate"]), min(2, int(info["max_input_channels"]))
 
 
@@ -59,6 +88,7 @@ class Recorder:
         mono: bool,
         samplerate: int,
         input_channels: int,
+        device: int | str | None = None,
         open_stream: Callable = _open_sounddevice_stream,
     ) -> None:
         self.path = Path(path)
@@ -72,13 +102,16 @@ class Recorder:
         self._peaks_lock = threading.Lock()
         self._writer = WavWriter(self.path, samplerate, self.channels)
         self._thread = threading.Thread(target=self._write_loop, daemon=True)
-        self._stream = open_stream(
-            samplerate=samplerate,
-            channels=input_channels,
-            dtype="int16",
-            blocksize=BLOCKSIZE,
-            callback=self._on_audio,
-        )
+        stream_options = {
+            "samplerate": samplerate,
+            "channels": input_channels,
+            "dtype": "int16",
+            "blocksize": BLOCKSIZE,
+            "callback": self._on_audio,
+        }
+        if device is not None:
+            stream_options["device"] = device
+        self._stream = open_stream(**stream_options)
 
     def start(self) -> None:
         self._thread.start()

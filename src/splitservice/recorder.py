@@ -42,9 +42,9 @@ class InputDevice:
 
 def list_input_devices() -> list[InputDevice]:
     """Return available audio input devices."""
-    import sounddevice as sd
-
     try:
+        import sounddevice as sd
+
         devices = sd.query_devices()
     except Exception:
         return []

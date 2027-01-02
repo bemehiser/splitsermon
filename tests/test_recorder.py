@@ -109,18 +109,18 @@ def test_recorder_passes_selected_device_to_stream(tmp_path):
 
 
 def test_list_input_devices_filters_outputs_and_handles_errors(monkeypatch):
-    import sounddevice as sd
+    import sys
+    from types import SimpleNamespace
 
     from splitservice.recorder import InputDevice, list_input_devices
 
-    monkeypatch.setattr(
-        sd,
-        "query_devices",
-        lambda: [
+    fake_sd = SimpleNamespace(
+        query_devices=lambda: [
             {"index": 0, "name": "Speakers", "max_input_channels": 0, "default_samplerate": 48000.0},
             {"index": 1, "name": "USB Mic", "max_input_channels": 2, "default_samplerate": 44100.0},
-        ],
+        ]
     )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
     assert list_input_devices() == [
         InputDevice(index=1, name="USB Mic", max_input_channels=2, default_samplerate=44100)
     ]
@@ -128,5 +128,5 @@ def test_list_input_devices_filters_outputs_and_handles_errors(monkeypatch):
     def fail():
         raise RuntimeError("no audio")
 
-    monkeypatch.setattr(sd, "query_devices", fail)
+    fake_sd.query_devices = fail
     assert list_input_devices() == []
